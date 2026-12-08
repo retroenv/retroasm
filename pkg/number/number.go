@@ -18,6 +18,7 @@ var (
 	ErrInvalidNumberChar            = errors.New("invalid number character")
 	ErrNumberExceedsWidth           = errors.New("number exceeds data width")
 	ErrUnsupportedDataWidth         = errors.New("unsupported data width")
+	ErrUnsupportedByteOrder         = errors.New("unsupported byte order")
 	ErrParseNumber                  = errors.New("failed to parse number")
 )
 
@@ -29,26 +30,31 @@ const (
 // Parse parses a number string and returns it as uint64.
 // Supports multiple formats: decimal (123), hex ($FF, 0xFF), binary (%1010, 1010b), immediate (#123).
 func Parse(value string) (uint64, error) {
-	var base, idx int
+	// The immediate prefix is not part of the number. Remove it first, so
+	// that the indexes below refer to the number text only.
+	value = strings.TrimPrefix(value, "#")
+
+	var base int
+	if len(value) > 1 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X') {
+		base = 16
+		value = value[2:]
+	}
+
 	builder := &strings.Builder{}
 	builder.Grow(len(value)) // Pre-allocate for performance
 
-	if len(value) > 0 && value[0] == '#' {
-		idx++
-	}
+	for idx := range len(value) {
+		c := unicode.ToLower(rune(value[idx]))
 
-	for i := range len(value) {
-		if idx >= len(value) {
-			break
-		}
-		c := rune(value[idx])
-		c = unicode.ToLower(c)
-
-		if err := parseCharacter(c, &i, &idx, &base, value, builder); err != nil {
+		if err := parseCharacter(c, idx, &base, value, builder); err != nil {
 			return 0, err
 		}
+	}
 
-		idx++
+	// A number without a base indicator is decimal. A leading zero does not
+	// select the octal base.
+	if base == 0 {
+		base = 10
 	}
 
 	s := builder.String()
@@ -109,26 +115,38 @@ func CheckDataWidth(i uint64, dataWidth int) error {
 
 // WriteToBytes writes a number to a byte buffer of specific data byte width.
 func WriteToBytes(i uint64, dataWidth int) ([]byte, error) {
+	return WriteToBytesWithOrder(i, dataWidth, binary.LittleEndian)
+}
+
+// WriteToBytesWithOrder writes a number with a specific byte order.
+func WriteToBytesWithOrder(i uint64, dataWidth int, order binary.ByteOrder) ([]byte, error) {
+	if order != binary.LittleEndian && order != binary.BigEndian {
+		return nil, ErrUnsupportedByteOrder
+	}
+
 	switch dataWidth {
 	case 1:
 		return []byte{uint8(i)}, nil
 
 	case 2:
 		data := make([]byte, 2)
-		binary.LittleEndian.PutUint16(data, uint16(i))
+		order.PutUint16(data, uint16(i))
 		return data, nil
 
 	case 3:
+		if order == binary.BigEndian {
+			return []byte{byte(i >> 16), byte(i >> 8), byte(i)}, nil
+		}
 		return []byte{byte(i), byte(i >> 8), byte(i >> 16)}, nil
 
 	case 4:
 		data := make([]byte, 4)
-		binary.LittleEndian.PutUint32(data, uint32(i))
+		order.PutUint32(data, uint32(i))
 		return data, nil
 
 	case 8:
 		data := make([]byte, 8)
-		binary.LittleEndian.PutUint64(data, i)
+		order.PutUint64(data, i)
 		return data, nil
 
 	default:
@@ -136,8 +154,8 @@ func WriteToBytes(i uint64, dataWidth int) ([]byte, error) {
 	}
 }
 
-func parseCharacter(r rune, i, idx, base *int, value string, builder *strings.Builder) error {
-	if handled, err := parseBaseIndicator(r, i, idx, base, value); handled || err != nil {
+func parseCharacter(r rune, idx int, base *int, value string, builder *strings.Builder) error {
+	if handled, err := parseBaseIndicator(r, idx, base, value); handled || err != nil {
 		return err
 	}
 
@@ -145,8 +163,9 @@ func parseCharacter(r rune, i, idx, base *int, value string, builder *strings.Bu
 }
 
 // parseBaseIndicator handles base prefix and suffix detection for number parsing.
+// The index idx is the position of the rune r in value.
 // Returns true if the rune was consumed as a base indicator.
-func parseBaseIndicator(r rune, i, idx, base *int, value string) (bool, error) {
+func parseBaseIndicator(r rune, idx int, base *int, value string) (bool, error) {
 	switch {
 	case r == '%':
 		if *base > 0 {
@@ -155,7 +174,7 @@ func parseBaseIndicator(r rune, i, idx, base *int, value string) (bool, error) {
 		*base = 2
 		return true, nil
 
-	case r == 'b' && *base == 0 && *i+1 == len(value):
+	case r == 'b' && *base == 0 && idx+1 == len(value):
 		*base = 2
 		return true, nil
 
@@ -164,13 +183,6 @@ func parseBaseIndicator(r rune, i, idx, base *int, value string) (bool, error) {
 			return false, ErrInvalidNumberBaseCombination
 		}
 		*base = 16
-		return true, nil
-
-	case r == '0' && *i == 0 && len(value) > *idx+1 && (value[*idx+1] == 'x' || value[*idx+1] == 'X'):
-		*base = 16
-		*idx++
-		*i++
-
 		return true, nil
 
 	default:
