@@ -29,7 +29,7 @@ go get github.com/retroenv/retroasm
 
 Requirements:
 
-- Go 1.24 or later
+- Go 1.26 or later
 
 ## Basic Setup
 
@@ -49,8 +49,8 @@ func newAssembler() (retroasm.Assembler, error) {
 	assembler := retroasm.New()
 
 	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.M6502), m6502Arch, m6502Arch)
-	if err := assembler.RegisterArchitecture(string(arch.M6502), adapter); err != nil {
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		return nil, err
 	}
 
@@ -80,8 +80,8 @@ func main() {
 	assembler := retroasm.New()
 
 	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.M6502), m6502Arch, m6502Arch)
-	if err := assembler.RegisterArchitecture(string(arch.M6502), adapter); err != nil {
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		panic(err)
 	}
 
@@ -134,15 +134,15 @@ import (
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/arch"
-	cpu "github.com/retroenv/retrogolib/arch/cpu/m6502"
+	cpu "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
 func main() {
 	assembler := retroasm.New()
 
 	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.M6502), m6502Arch, m6502Arch)
-	if err := assembler.RegisterArchitecture(string(arch.M6502), adapter); err != nil {
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		panic(err)
 	}
 

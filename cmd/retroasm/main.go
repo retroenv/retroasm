@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/retroenv/retrogolib/buildinfo"
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/buildinfo"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // Build-time variables set by go build -ldflags.
