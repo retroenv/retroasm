@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/retroenv/retroasm/pkg/arch"
-	"github.com/retroenv/retroasm/pkg/arch/m6502/parser"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502/parser"
 	"github.com/retroenv/retroasm/pkg/scope"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )

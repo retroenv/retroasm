@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retrogolib/arch"
 	cpu "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
@@ -30,7 +30,7 @@ func TestArchitectureRegistration(t *testing.T) {
 		{
 			name:        "successful registration",
 			archName:    string(arch.CPU6502),
-			arch:        NewArchitectureAdapter(string(arch.CPU6502), m6502.New(), m6502.New()),
+			arch:        NewArchitectureAdapter(string(arch.CPU6502), asmcpu6502.New(), asmcpu6502.New()),
 			expectedErr: nil,
 		},
 		{
@@ -185,7 +185,7 @@ func TestTextAssembly(t *testing.T) {
 			assembler := New()
 
 			// Register architecture
-			m6502Arch := m6502.New()
+			m6502Arch := asmcpu6502.New()
 			adapter := NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 			err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter)
 			assert.NoError(t, err)
@@ -228,7 +228,7 @@ func TestSymbolHandling(t *testing.T) {
 	assembler := New()
 
 	// Register architecture
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 	err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter)
 	assert.NoError(t, err)
@@ -307,7 +307,7 @@ func TestDefaultConfigurationMutation(t *testing.T) {
 }
 
 func TestArchitectureAdapter(t *testing.T) {
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 
 	// Test adapter properties
@@ -325,7 +325,7 @@ func TestArchitectureAdapter(t *testing.T) {
 }
 
 func TestArchitectureAssemblerImpl(t *testing.T) {
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 	config := ArchitectureConfig{
 		BaseAddr: 0x8000,
@@ -411,7 +411,7 @@ func TestSegmentTypes(t *testing.T) {
 
 func runASTAssembly(ctx context.Context, input *ASTInput) (*AssemblyOutput, error) {
 	assembler := New()
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		return nil, fmt.Errorf("registering architecture: %w", err)

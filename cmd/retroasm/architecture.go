@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/set"
@@ -167,7 +167,7 @@ func validateCPU(options *optionFlags) error {
 func registerArchitectureForCPU(asm retroasm.Assembler, cpuName string) error {
 	switch cpuName {
 	case cpu6502:
-		cfg := m6502.New()
+		cfg := asmcpu6502.New()
 		adapter := retroasm.NewArchitectureAdapter(cpu6502, cfg, cfg)
 		if err := asm.RegisterArchitecture(cpu6502, adapter); err != nil {
 			return fmt.Errorf("registering architecture '%s': %w", cpu6502, err)

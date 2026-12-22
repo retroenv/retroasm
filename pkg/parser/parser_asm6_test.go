@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	m6502Arch "github.com/retroenv/retroasm/pkg/arch/m6502"
+	m6502Arch "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/assembler/config"
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"

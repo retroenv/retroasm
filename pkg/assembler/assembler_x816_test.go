@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/assembler/config"
 	"github.com/retroenv/retrogolib/assert"
 )
@@ -20,7 +20,7 @@ target:
 nop
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 
@@ -42,7 +42,7 @@ second:
 nop
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 
@@ -63,7 +63,7 @@ second:
 nop
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 
@@ -84,7 +84,7 @@ second:
 nop
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 
@@ -103,7 +103,7 @@ after:
 nop
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 
@@ -129,7 +129,7 @@ Pipe = 32
 .db Cloud, Pipe
 `
 
-	cfg := m6502.New()
+	cfg := asmcpu6502.New()
 	cfg.CompatibilityMode = config.CompatX816
 	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(unitTestConfig)))
 

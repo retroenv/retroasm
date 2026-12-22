@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	cpu "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
@@ -41,7 +41,7 @@ func setupAssembler() (retroasm.Assembler, error) {
 	assembler := retroasm.New()
 
 	// Register 6502 architecture
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := retroasm.NewArchitectureAdapter("6502", m6502Arch, m6502Arch)
 	err := assembler.RegisterArchitecture("6502", adapter)
 	if err != nil {

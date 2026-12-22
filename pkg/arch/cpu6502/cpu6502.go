@@ -1,10 +1,10 @@
-// Package m6502 provides a 6502 architecture specific assembler code.
-package m6502
+// Package cpu6502 provides a 6502 architecture specific assembler code.
+package cpu6502
 
 import (
 	"github.com/retroenv/retroasm/pkg/arch"
-	"github.com/retroenv/retroasm/pkg/arch/m6502/assembler"
-	"github.com/retroenv/retroasm/pkg/arch/m6502/parser"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502/assembler"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502/parser"
 	"github.com/retroenv/retroasm/pkg/assembler/config"
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"

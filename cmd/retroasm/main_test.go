@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
@@ -232,7 +232,7 @@ SEGMENTS { CODE: load = CODE, type = rw; }`
 
 func runAssembleWithConfig(ctx context.Context, configPath string) error {
 	asm := retroasm.New()
-	m6502Arch := m6502.New()
+	m6502Arch := asmcpu6502.New()
 	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
 	if err := asm.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		return fmt.Errorf("registering architecture: %w", err)
