@@ -40,7 +40,7 @@ The example below uses the current 6502 implementation:
 package main
 
 import (
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/arch"
 )
@@ -48,8 +48,8 @@ import (
 func newAssembler() (retroasm.Assembler, error) {
 	assembler := retroasm.New()
 
-	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	asmcpu6502 := cpu6502.New()
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), asmcpu6502, asmcpu6502)
 	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/arch"
 )
@@ -79,8 +79,8 @@ import (
 func main() {
 	assembler := retroasm.New()
 
-	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	asmcpu6502 := cpu6502.New()
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), asmcpu6502, asmcpu6502)
 	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		panic(err)
 	}
@@ -130,7 +130,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/retroenv/retroasm/pkg/arch/m6502"
+	"github.com/retroenv/retroasm/pkg/arch/cpu6502"
 	"github.com/retroenv/retroasm/pkg/parser/ast"
 	"github.com/retroenv/retroasm/pkg/retroasm"
 	"github.com/retroenv/retrogolib/arch"
@@ -140,8 +140,8 @@ import (
 func main() {
 	assembler := retroasm.New()
 
-	m6502Arch := m6502.New()
-	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), m6502Arch, m6502Arch)
+	asmcpu6502 := cpu6502.New()
+	adapter := retroasm.NewArchitectureAdapter(string(arch.CPU6502), asmcpu6502, asmcpu6502)
 	if err := assembler.RegisterArchitecture(string(arch.CPU6502), adapter); err != nil {
 		panic(err)
 	}
