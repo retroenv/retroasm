@@ -13,6 +13,9 @@ type Config[T any] struct {
 	SegmentsOrdered   []*Segment
 }
 
+// OutputFile is the file name of a memory area that is in the output file.
+const OutputFile = "%O"
+
 // Memory contains the basic configuration for a memory segment.
 type Memory struct {
 	Name string
@@ -20,7 +23,10 @@ type Memory struct {
 	Start uint64
 	Size  uint64
 
-	Typ  string // TODO: support
+	// Typ is the type attribute: ro, rw, bss, or zp. It does not change the
+	// output.
+	Typ string
+	// File is OutputFile or empty. The reader rejects all other names.
 	File string
 
 	Fill      bool
@@ -36,8 +42,8 @@ type Segment struct {
 
 	Offset uint64 // TODO: support
 	Align  uint64 // TODO: support
-	Run    string // TODO: support
 
-	Define   bool // TODO: support
-	Optional bool // TODO: support
+	// Optional is the optional attribute. The assembler accepts a segment
+	// that the source does not use also if it is not optional.
+	Optional bool
 }

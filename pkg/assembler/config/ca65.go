@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/retroenv/retroasm/pkg/lexer"
@@ -13,12 +14,22 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
-// TODO support FEATURES and SYMBOLS areas
+// The FEATURES and SYMBOLS areas of an ld65 configuration are not supported.
+// A configuration with them gives an error.
 // https://cc65.github.io/doc/ld65.html#toc5
+
+// memoryTypes are the accepted values of the type attribute. The type does
+// not change the output.
+var memoryTypes = set.NewFromSlice([]string{"ro", "rw", "bss", "zp"})
+
+// memoryKeys are the area keys that parseCa65MemoryArea reads.
+var memoryKeys = set.NewFromSlice([]string{"start", "size", "file", "type", "fillval", "fill"})
 
 const (
 	yes = "yes"
 	no  = "no"
+
+	startupSegmentName = "STARTUP"
 )
 
 // ReadCa65Config reads a ca65 configuration.
@@ -47,10 +58,6 @@ func (c *Config[T]) readCa65Config(lex *lexer.Lexer) error {
 			eof = true
 			continue
 
-		case token.Illegal:
-			return fmt.Errorf("illegal token '%s' found at line %d column %d",
-				tok.Value, tok.Position.Line, tok.Position.Column)
-
 		case token.EOL, token.Comment:
 			continue
 
@@ -58,12 +65,18 @@ func (c *Config[T]) readCa65Config(lex *lexer.Lexer) error {
 			identifier := strings.ToLower(tok.Value)
 			switch identifier {
 			case "memory":
+				if memory != nil {
+					return errors.New("the configuration has more than one MEMORY section")
+				}
 				memory, err = readCa65ConfigSection(lex)
 				if err != nil {
 					return fmt.Errorf("reading memory section: %w", err)
 				}
 
 			case "segments":
+				if segments != nil {
+					return errors.New("the configuration has more than one SEGMENTS section")
+				}
 				segments, err = readCa65ConfigSection(lex)
 				if err != nil {
 					return fmt.Errorf("reading segments section: %w", err)
@@ -98,12 +111,20 @@ func (c *Config[T]) readFromCa65Areas(memories, segments []*ca65Area) error {
 		memoryNames[m.name] = memory
 	}
 
-	startup := &ca65Area{
-		name: "STARTUP",
+	// The STARTUP segment is implicit if the configuration does not define it.
+	hasStartup := slices.ContainsFunc(segments, func(area *ca65Area) bool {
+		return area.name == startupSegmentName
+	})
+	if !hasStartup {
+		startup := &ca65Area{
+			name: startupSegmentName,
+		}
+		segments = append(segments, startup)
 	}
-	segments = append(segments, startup)
 
+	// A second read replaces the segments of the first read.
 	c.Segments = map[string]*Segment{}
+	c.SegmentsOrdered = nil
 	for _, seg := range segments {
 		segment, err := convertCa65SegmentArea(seg, memoryNames)
 		if err != nil {
@@ -231,6 +252,9 @@ func convertCa65MemoryArea(ar *ca65Area) (*Memory, error) {
 	if err := parseCa65MemoryArea(ar, mem, false); err != nil {
 		return nil, fmt.Errorf("parsing memory area: %w", err)
 	}
+	if mem.File != OutputFile && mem.File != "" {
+		return nil, fmt.Errorf("output file '%s' is not supported, only %s and \"\"", mem.File, OutputFile)
+	}
 	return mem, nil
 }
 
@@ -256,7 +280,12 @@ func parseCa65MemoryArea(ar *ca65Area, mem *Memory, ignoreUnknownKeys bool) erro
 			mem.File = strings.Trim(value, "\"'") // unescape string
 
 		case "type":
-			mem.Typ = value
+			// ld65 does not use the letter case of the type.
+			typ := strings.ToLower(value)
+			if !memoryTypes.Contains(typ) {
+				return fmt.Errorf("unsupported type value '%s'", value)
+			}
+			mem.Typ = typ
 
 		case "fillval":
 			i, err := number.Parse(value)
@@ -312,10 +341,8 @@ func convertCa65SegmentArea(ar *ca65Area, memoryNames map[string]*Memory) (*Segm
 	}
 
 	seg.SegmentStart = seg.Start
-	// restore memory start in case the memory loader overwrote it
-	if memoryStart != seg.Start {
-		seg.Start = memoryStart
-	}
+	// The start key sets the segment start, not the start of the memory area.
+	seg.Start = memoryStart
 
 	// parse all segment specific keys
 	for key, value := range ar.attributes {
@@ -333,10 +360,11 @@ func convertCa65SegmentArea(ar *ca65Area, memoryNames map[string]*Memory) (*Segm
 			}
 
 		case "define":
+			// The assembler does not define the __NAME_LOAD__, __NAME_RUN__,
+			// and __NAME_SIZE__ symbols. A reference to them gives a symbol
+			// error.
 			switch value {
-			case yes:
-				seg.Define = true
-			case no:
+			case yes, no:
 			default:
 				return nil, fmt.Errorf("unsupported define value '%s'", value)
 			}
@@ -351,7 +379,23 @@ func convertCa65SegmentArea(ar *ca65Area, memoryNames map[string]*Memory) (*Segm
 			}
 
 		case "run":
-			seg.Run = value
+			return nil, errors.New("the run attribute is not supported")
+
+		case "load":
+
+		default:
+			if !memoryKeys.Contains(key) {
+				return nil, fmt.Errorf("unsupported segment key '%s'", key)
+			}
+		}
+	}
+
+	if _, ok := ar.attributes["offset"]; ok {
+		if _, ok := ar.attributes["start"]; ok {
+			return nil, errors.New("a segment cannot set both start and offset")
+		}
+		if seg.Size > 0 && seg.Offset >= seg.Size {
+			return nil, fmt.Errorf("offset $%x is outside the memory area size $%x", seg.Offset, seg.Size)
 		}
 	}
 
