@@ -23,6 +23,12 @@ type addressAssign[T any] struct {
 	enumBackupProgramCounter uint64
 }
 
+// segmentEnd is the end address of the last segment of a memory area.
+type segmentEnd struct {
+	name    string
+	address uint64
+}
+
 // ArgumentValue returns the value of an instruction argument, either a number or a symbol value.
 func (aa *addressAssign[T]) ArgumentValue(argument any) (uint64, error) {
 	switch arg := argument.(type) {
@@ -148,48 +154,104 @@ func assignAddressesStep[T any](_ context.Context, asm *Assembler[T]) error {
 		currentScope: asm.fileScope,
 	}
 
-	for _, seg := range asm.segmentsOrder {
-		aa.programCounter = seg.config.Start
+	// The end address of the last segment in each memory area.
+	memoryEnds := map[string]segmentEnd{}
+
+	for _, seg := range asm.layoutOrder() {
+		aa.programCounter, err = segmentStartAddress(seg, memoryEnds)
+		if err != nil {
+			return err
+		}
 
 		for _, node := range seg.nodes {
-			switch n := node.(type) {
-			case ast.Base:
-				aa.programCounter, err = assignBaseAddress(n)
-
-			case ast.Configuration:
-
-			case ast.Enum:
-				aa.programCounter, err = assignEnumAddress(&aa, n)
-
-			case ast.EnumEnd:
-				aa.programCounter, err = assignEnumEndAddress(&aa)
-
-			case *data:
-				aa.programCounter, err = assignDataAddress(aa, n)
-
-			case *instruction:
-				aa.programCounter, err = aa.arch.AssignInstructionAddress(&aa, n)
-
-			case scopeChange:
-				aa.currentScope = n.scope
-
-			case *symbol:
-				err = assignSymbolAddress(aa, n)
-
-			case *variable:
-				aa.programCounter = assignVariableAddress(aa, n)
-
-			default:
-				return fmt.Errorf("unsupported node type %T", n)
-			}
-
-			if err != nil {
+			if err := assignNodeAddress(&aa, node); err != nil {
 				return err
 			}
+			// The addresses of an enum block are not in the memory area.
+			if aa.enumActive {
+				continue
+			}
+			if aa.programCounter < seg.config.Memory.Start ||
+				aa.programCounter-seg.config.Memory.Start > seg.config.Memory.Size {
+
+				return fmt.Errorf("segment %q exceeds memory %q size %d at $%x",
+					seg.config.SegmentName, seg.config.Memory.Name,
+					seg.config.Memory.Size, aa.programCounter)
+			}
+		}
+
+		memoryEnds[seg.config.Memory.Name] = segmentEnd{
+			name:    seg.config.SegmentName,
+			address: aa.programCounter,
 		}
 	}
 
 	return nil
+}
+
+// assignNodeAddress assigns the address of a node and moves the program counter.
+func assignNodeAddress[T any](aa *addressAssign[T], node ast.Node) error {
+	var err error
+
+	switch n := node.(type) {
+	case ast.Base:
+		aa.programCounter, err = assignBaseAddress(n)
+
+	case ast.Configuration:
+
+	case ast.Enum:
+		aa.programCounter, err = assignEnumAddress(aa, n)
+
+	case ast.EnumEnd:
+		aa.programCounter, err = assignEnumEndAddress(aa)
+
+	case *data:
+		aa.programCounter, err = assignDataAddress(*aa, n)
+
+	case *instruction:
+		aa.programCounter, err = aa.arch.AssignInstructionAddress(aa, n)
+
+	case scopeChange:
+		aa.currentScope = n.scope
+
+	case *symbol:
+		err = assignSymbolAddress(*aa, n)
+
+	case *variable:
+		aa.programCounter, err = assignVariableAddress(*aa, n)
+
+	default:
+		return fmt.Errorf("unsupported node type %T", n)
+	}
+
+	return err
+}
+
+// segmentStartAddress returns the start address of a segment. A segment
+// without a fixed start follows the previous segment of its memory area and
+// moves up to its alignment. A fixed start before the end of the previous
+// segment, or not on the alignment, is an error.
+func segmentStartAddress(seg *segment, memoryEnds map[string]segmentEnd) (uint64, error) {
+	start := seg.config.SegmentStart
+	previous, ok := memoryEnds[seg.config.Memory.Name]
+	if ok && previous.address > start {
+		if seg.config.StartFixed {
+			return 0, fmt.Errorf("segment %q at $%x overlaps segment %q that ends at $%x",
+				seg.config.SegmentName, start, previous.name, previous.address)
+		}
+		start = previous.address
+	}
+
+	align := seg.config.Align
+	if align <= 1 || start%align == 0 {
+		return start, nil
+	}
+	if seg.config.StartFixed {
+		return 0, fmt.Errorf("segment %q start $%x is not aligned to $%x",
+			seg.config.SegmentName, start, align)
+	}
+
+	return start + align - start%align, nil
 }
 
 // parseReferenceOffset splits a reference name into a base symbol name and
@@ -251,10 +313,27 @@ func assignDataAddress[T any](aa addressAssign[T], d *data) (uint64, error) {
 	return aa.programCounter, nil
 }
 
-func assignVariableAddress[T any](aa addressAssign[T], v *variable) uint64 {
+func assignVariableAddress[T any](aa addressAssign[T], v *variable) (uint64, error) {
+	if v.v.Size < 0 {
+		return 0, fmt.Errorf("reservation size %d is negative", v.v.Size)
+	}
+	size := uint64(v.v.Size)
+	if size > math.MaxUint64-aa.programCounter {
+		return 0, fmt.Errorf("reservation of %d bytes at $%x overflows the address", size, aa.programCounter)
+	}
+	end := aa.programCounter + size
+	width := aa.arch.AddressWidth()
+	if width <= 0 || width > 64 {
+		return 0, fmt.Errorf("reservation address width %d is not supported", width)
+	}
+	if width < 64 && end > uint64(1)<<width {
+		return 0, fmt.Errorf("reservation of %d bytes at $%x exceeds the %d-bit address space",
+			size, aa.programCounter, width)
+	}
+
 	v.address = aa.programCounter
-	aa.programCounter += uint64(v.v.Size)
-	return aa.programCounter
+
+	return end, nil
 }
 
 func assignBaseAddress(b ast.Base) (uint64, error) {

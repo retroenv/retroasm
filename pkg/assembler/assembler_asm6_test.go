@@ -553,12 +553,44 @@ ENDE
 func TestAssemblerAsm6Enum(t *testing.T) {
 	b, err := runAsm6Test(t, unitTestConfig, asm6EnumCode)
 	assert.NoError(t, err)
+	// The enum block reserves the addresses 0 and 1 and writes no data.
 	expected := []byte{
-		0x01, // 1 item
-		0x02, // 1 item
+		0x00, // not written
+		0x00, // not written
 		0x03, // 1 item
 	}
 	assert.Equal(t, expected, b)
+}
+
+func TestAssemblerAsm6EnumVariablesOutsideMemoryArea(t *testing.T) {
+	testConfig := `
+MEMORY { PRG: start = $8000, size = $100; }
+SEGMENTS { CODE: load = PRG; }
+`
+	tests := []struct {
+		name     string
+		code     string
+		expected []byte
+	}{
+		{
+			name:     "ram variables before the code",
+			code:     "ENUM $0\nvar1: dsb 1\nvar2: dsw 1\nvar3: db 0\nENDE\nlda var1\nlda var2\nlda var3\n",
+			expected: []byte{0xa5, 0x00, 0xa5, 0x01, 0xa5, 0x03},
+		},
+		{
+			name:     "enum in the memory area writes no data",
+			code:     "nop\nENUM $8010\nvar: dsb 2\n.db 5\nENDE\nlda var\n",
+			expected: []byte{0xea, 0xad, 0x10, 0x80},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, err := runAsm6Test(t, testConfig, ".segment \"CODE\"\n"+tt.code)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, b)
+		})
+	}
 }
 
 var asm6ReptCode = `
@@ -670,7 +702,7 @@ start:
 .org $0000
   lda #$01
 far_away:
-.org $0100
+.org $0082
   beq start    ; This should fail - too far
 `
 

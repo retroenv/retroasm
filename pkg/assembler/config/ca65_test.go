@@ -122,6 +122,18 @@ func TestConfigReadCa65ConfigRejectsUnappliedSettings(t *testing.T) {
 	}
 }
 
+func TestConfigReadCa65ConfigMemoryOrder(t *testing.T) {
+	input := "MEMORY { B: start = 1, size = 1; A: start = 0, size = 1, file = \"\"; }\nSEGMENTS { CODE: load = A; }\n"
+	var cfg Config[*cpu6502.Instruction]
+	assert.NoError(t, cfg.ReadCa65Config(bytes.NewReader([]byte(input))))
+
+	assert.Len(t, cfg.MemoryOrdered, 2)
+	assert.Equal(t, "B", cfg.MemoryOrdered[0].Name)
+	assert.Equal(t, OutputFile, cfg.MemoryOrdered[0].File)
+	assert.Equal(t, "A", cfg.MemoryOrdered[1].Name)
+	assert.Equal(t, "", cfg.MemoryOrdered[1].File)
+}
+
 func TestConfigReadCa65ConfigAttributeValues(t *testing.T) {
 	tests := []struct {
 		name        string

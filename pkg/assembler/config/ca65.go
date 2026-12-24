@@ -19,7 +19,7 @@ import (
 // https://cc65.github.io/doc/ld65.html#toc5
 
 // memoryTypes are the accepted values of the type attribute. The type does
-// not change the output.
+// not change the output; the file attribute selects the output.
 var memoryTypes = set.NewFromSlice([]string{"ro", "rw", "bss", "zp"})
 
 // memoryKeys are the area keys that parseCa65MemoryArea reads.
@@ -102,6 +102,7 @@ func (c *Config[T]) readCa65Config(lex *lexer.Lexer) error {
 // readFromCa65Areas reads the configuration from the ca65 config areas.
 func (c *Config[T]) readFromCa65Areas(memories, segments []*ca65Area) error {
 	memoryNames := map[string]*Memory{}
+	c.MemoryOrdered = nil
 	for _, m := range memories {
 		memory, err := convertCa65MemoryArea(m)
 		if err != nil {
@@ -109,6 +110,7 @@ func (c *Config[T]) readFromCa65Areas(memories, segments []*ca65Area) error {
 		}
 
 		memoryNames[m.name] = memory
+		c.MemoryOrdered = append(c.MemoryOrdered, memory)
 	}
 
 	// The STARTUP segment is implicit if the configuration does not define it.
@@ -248,6 +250,7 @@ func readCa65ConfigAttribute(lex *lexer.Lexer, ar *ca65Area, attribute string) e
 func convertCa65MemoryArea(ar *ca65Area) (*Memory, error) {
 	mem := &Memory{
 		Name: ar.name,
+		File: OutputFile,
 	}
 	if err := parseCa65MemoryArea(ar, mem, false); err != nil {
 		return nil, fmt.Errorf("parsing memory area: %w", err)
@@ -341,6 +344,7 @@ func convertCa65SegmentArea(ar *ca65Area, memoryNames map[string]*Memory) (*Segm
 	}
 
 	seg.SegmentStart = seg.Start
+	_, seg.StartFixed = ar.attributes["start"]
 	// The start key sets the segment start, not the start of the memory area.
 	seg.Start = memoryStart
 
@@ -391,12 +395,14 @@ func convertCa65SegmentArea(ar *ca65Area, memoryNames map[string]*Memory) (*Segm
 	}
 
 	if _, ok := ar.attributes["offset"]; ok {
-		if _, ok := ar.attributes["start"]; ok {
+		if seg.StartFixed {
 			return nil, errors.New("a segment cannot set both start and offset")
 		}
 		if seg.Size > 0 && seg.Offset >= seg.Size {
 			return nil, fmt.Errorf("offset $%x is outside the memory area size $%x", seg.Offset, seg.Size)
 		}
+		seg.SegmentStart = seg.Start + seg.Offset
+		seg.StartFixed = true
 	}
 
 	return seg, nil
