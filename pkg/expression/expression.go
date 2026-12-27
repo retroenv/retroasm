@@ -76,8 +76,12 @@ func New(tokens ...token.Token) *Expression {
 	return e
 }
 
-// Copy creates a copy of the expression.
+// Copy creates a copy of the expression. The copy of a nil expression is nil.
 func (e *Expression) Copy() *Expression {
+	if e == nil {
+		return nil
+	}
+
 	return &Expression{
 		nodes:                   slices.Clone(e.nodes),
 		value:                   e.value,

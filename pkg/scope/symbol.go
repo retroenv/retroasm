@@ -60,13 +60,18 @@ func NewSymbol(scope *Scope, name string, typ SymbolType) (*Symbol, error) {
 
 // Copy returns a copy of the symbol.
 func (sym *Symbol) Copy() *Symbol {
-	return &Symbol{
+	symbolCopy := &Symbol{
 		name:       sym.name,
 		address:    sym.address,
 		addressSet: sym.addressSet,
 		typ:        sym.typ,
-		expression: sym.expression.CopyExpression().(Expression),
 	}
+	// A label has no expression.
+	if sym.expression != nil {
+		symbolCopy.expression = sym.expression.CopyExpression().(Expression)
+	}
+
+	return symbolCopy
 }
 
 // SetAddress sets the address of the symbol. This is only useful for symbols of type label that

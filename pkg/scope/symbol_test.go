@@ -130,3 +130,16 @@ func TestSymbolCopy(t *testing.T) {
 	assert.Equal(t, orig.addressSet, cp.addressSet)
 	assert.Equal(t, orig.typ, cp.typ)
 }
+
+func TestSymbolCopy_LabelWithoutExpression(t *testing.T) {
+	orig := &Symbol{
+		name:       "label",
+		address:    0x500,
+		addressSet: true,
+		typ:        LabelType,
+	}
+	cp := orig.Copy()
+	assert.Equal(t, orig.name, cp.name)
+	assert.Equal(t, orig.address, cp.address)
+	assert.Nil(t, cp.expression)
+}
