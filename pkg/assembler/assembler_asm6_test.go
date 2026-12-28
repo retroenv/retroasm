@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
+	"github.com/retroenv/retroasm/pkg/assembler/config"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -314,6 +315,50 @@ func TestAssemblerAsm6AlignAlreadyAligned(t *testing.T) {
 	b, err := runAsm6Test(t, unitTestConfig, asm6AlignAlreadyAlignedCode)
 	assert.NoError(t, err)
 	assert.Equal(t, []byte{1, 2, 3, 4, 0xff}, b)
+}
+
+func TestAssemblerAlignSize(t *testing.T) {
+	const memoryConfig = "MEMORY { PRG: start = $8000, size = $100; }\nSEGMENTS { CODE: load = PRG; }\n"
+
+	tests := []struct {
+		name     string
+		code     string
+		expected []byte
+	}{
+		{
+			name:     "number",
+			code:     "nop\n.align 8\nnop",
+			expected: []byte{0xea, 0, 0, 0, 0, 0, 0, 0, 0xea},
+		},
+		{
+			name:     "expression",
+			code:     "nop\n.align 4*2\nnop",
+			expected: []byte{0xea, 0, 0, 0, 0, 0, 0, 0, 0xea},
+		},
+		{
+			name:     "sum",
+			code:     "nop\n.align 2+2\nnop",
+			expected: []byte{0xea, 0, 0, 0, 0xea},
+		},
+		{
+			name:     "already aligned",
+			code:     ".align 4*2\nnop",
+			expected: []byte{0xea},
+		},
+		{
+			name:     "pad to an expression",
+			code:     "nop\n.pad $8000|4\nnop",
+			expected: []byte{0xea, 0, 0, 0, 0xea},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, err := assembleText(t, asmcpu6502.New(), memoryConfig, tt.code)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, b)
+		})
+	}
 }
 
 var asm6ForwardRefAbsoluteCode = `
@@ -792,4 +837,16 @@ func runAsm6Test(t *testing.T, testConfig, testCode string) ([]byte, error) {
 	err := asm.Process(t.Context(), reader)
 	b := buf.Bytes()
 	return b, err
+}
+
+// assembleText assembles the code in the CODE segment of the memory configuration.
+func assembleText[T any](t *testing.T, cfg *config.Config[T], memoryConfig, code string) ([]byte, error) {
+	t.Helper()
+
+	assert.NoError(t, cfg.ReadCa65Config(strings.NewReader(memoryConfig)))
+
+	var buf bytes.Buffer
+	err := New(cfg, &buf).Process(t.Context(), strings.NewReader(".segment \"CODE\"\n"+code+"\n"))
+
+	return buf.Bytes(), err
 }

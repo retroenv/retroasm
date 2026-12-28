@@ -96,7 +96,12 @@ func Align(p arch.Parser) (ast.Node, error) {
 		return nil, err
 	}
 
-	// The outer modulo makes an already-aligned address produce zero fill bytes.
+	// Build expression: (size - $ % size) % size
+	//
+	// The outer % size handles the already-aligned case: when $ is already a
+	// multiple of size, (size - 0) % size = 0, so no fill bytes are emitted.
+	// Without the outer modulo, the plain formula size - $ % size would
+	// incorrectly emit 'size' bytes of fill instead of zero.
 	programCounter := token.Token{
 		Type:  token.Number,
 		Value: expression.ProgramCounterReference,
@@ -105,16 +110,26 @@ func Align(p arch.Parser) (ast.Node, error) {
 	minus := token.Token{Type: token.Minus}
 	leftParen := token.Token{Type: token.LeftParentheses}
 	rightParen := token.Token{Type: token.RightParentheses}
-	tokens := data.Size.Tokens()
+	size := groupTokens(data.Size.Tokens())
 
 	data.Size = expression.New(leftParen)
-	data.Size.AddTokens(tokens...)
+	data.Size.AddTokens(size...)
 	data.Size.AddTokens(minus, programCounter, percent)
-	data.Size.AddTokens(tokens...)
+	data.Size.AddTokens(size...)
 	data.Size.AddTokens(rightParen, percent)
-	data.Size.AddTokens(tokens...)
+	data.Size.AddTokens(size...)
 
 	return data, nil
+}
+
+// groupTokens returns the tokens in parentheses, thus an expression such as
+// 4*2 keeps its value next to other operators.
+func groupTokens(tokens []token.Token) []token.Token {
+	group := make([]token.Token, 0, len(tokens)+2)
+	group = append(group, token.Token{Type: token.LeftParentheses})
+	group = append(group, tokens...)
+
+	return append(group, token.Token{Type: token.RightParentheses})
 }
 
 func addressByteDataTokens(tokens []token.Token) ([]token.Token, ast.ReferenceType, bool) {
@@ -196,6 +211,7 @@ func addSizeProgramCounterReference(data ast.Data) (ast.Node, error) {
 		Type:  token.Number,
 		Value: expression.ProgramCounterReference,
 	}
+	data.Size = expression.New(groupTokens(data.Size.Tokens())...)
 	data.Size.AddTokens(minus, programCounter)
 
 	return data, nil
