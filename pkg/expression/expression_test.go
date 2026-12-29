@@ -18,7 +18,7 @@ func TestExpression(t *testing.T) {
 	}{
 		{input: "2\n4", expected: []byte{2, 4}},
 		{input: "2-4", expected: -2},
-		{input: "2^3", expected: 8},
+		{input: "2^3", expected: 1},
 		{input: "6/2", expected: 3},
 		{input: "6%4", expected: 2},
 		{input: "(1+2)*2", expected: 6},
@@ -34,6 +34,14 @@ func TestExpression(t *testing.T) {
 		// Commas retain each independently evaluated data value.
 		{input: "1+2,3+4", expected: []byte{3, 7}},
 		{input: "8,<$1234,>$1234,39,24", expected: []byte{8, 0x34, 0x12, 39, 24}},
+		// These are the priorities of C and asm6.
+		{input: "6&3+1", expected: 4},
+		{input: "1|6&3", expected: 3},
+		{input: "1|2^3", expected: 1},
+		{input: "6^3&1", expected: 7},
+		{input: "1+1<<2", expected: 8},
+		{input: "16>>1+1", expected: 4},
+		{input: "8-2-1", expected: 5},
 		{input: "(1+2)*", expectError: true},
 		{input: "(1+2", expectError: true},
 		{input: "1+2)", expectError: true},

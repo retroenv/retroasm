@@ -4,7 +4,8 @@
 // for parsing infix expressions into Reverse Polish Notation (RPN) and evaluating them.
 //
 // Key features:
-//   - Mathematical operations: +, -, *, /, %, ^ (exponentiation)
+//   - Mathematical operations: +, -, *, /, %
+//   - Bitwise operations: &, |, ^ (XOR), <<, >>
 //   - Comparison operations: ==, <, <=, >, >=
 //   - Parentheses for grouping and precedence control
 //   - Symbol resolution from assembly scopes
@@ -209,6 +210,7 @@ func parseToRPN(scope *scope.Scope, nodes []token.Token, programCounter uint64) 
 
 	values := &stack[token.Token]{}
 	operators := &stack[token.Token]{}
+	priorities := operatorPriorities(scope)
 
 	for i := 0; i < len(nodes); i++ {
 		tok := resolveKeywordOperator(nodes[i])
@@ -246,7 +248,7 @@ func parseToRPN(scope *scope.Scope, nodes []token.Token, programCounter uint64) 
 			flushRPNOperators(values, operators)
 
 		default:
-			if err := parseToRPNHandleOperator(tok, values, operators); err != nil {
+			if err := parseToRPNHandleOperator(priorities, tok, values, operators); err != nil {
 				return nil, err
 			}
 		}
@@ -289,7 +291,9 @@ func normalizeUnaryAddressOperators(nodes []token.Token) []token.Token {
 	operandExpected := true
 
 	for i := 0; i < len(nodes); i++ {
-		tok := nodes[i]
+		tok, merged := mergeOperatorTokens(nodes, i, operandExpected)
+		i += merged
+
 		if operandExpected && i+1 < len(nodes) && isUnaryAddressOperator(tok.Type) {
 			operand := nodes[i+1]
 			if operand.Type == token.Identifier || operand.Type == token.Number {
@@ -311,6 +315,45 @@ func normalizeUnaryAddressOperators(nodes []token.Token) []token.Token {
 	}
 
 	return normalized
+}
+
+// mergeOperatorTokens returns the operator that starts at index i and the
+// number of following tokens that it includes. The lexer gives << and >> as
+// two tokens: two adjacent tokens after an operand are a shift, and "a < <b"
+// compares a with the low byte of b. In an expression, = and == compare.
+func mergeOperatorTokens(nodes []token.Token, i int, operandExpected bool) (token.Token, int) {
+	tok := nodes[i]
+	hasNext := i+1 < len(nodes)
+
+	switch {
+	case !operandExpected && hasNext && isShiftPair(tok, nodes[i+1]):
+		if tok.Type == token.Lt {
+			tok.Type = token.ShiftLeft
+		} else {
+			tok.Type = token.ShiftRight
+		}
+
+		return tok, 1
+
+	case tok.Type == token.Assign:
+		tok.Type = token.Equals
+		if hasNext && nodes[i+1].Type == token.Assign {
+			return tok, 1
+		}
+	}
+
+	return tok, 0
+}
+
+// isShiftPair returns whether two tokens are the adjacent characters of a
+// << or >> operator.
+func isShiftPair(first, second token.Token) bool {
+	if first.Type != second.Type || (first.Type != token.Lt && first.Type != token.Gt) {
+		return false
+	}
+
+	return first.Position.Line == second.Position.Line &&
+		first.Position.Column+1 == second.Position.Column
 }
 
 func isUnaryAddressOperator(typ token.Type) bool {
@@ -410,12 +453,11 @@ func parseToRPNHandleIdentifier(scope *scope.Scope, tok token.Token,
 	return nil, nil
 }
 
-func parseToRPNHandleOperator(tok token.Token, values, operators *stack[token.Token]) error {
-	priorityInfo, ok := operatorPriority[tok.Type]
+func parseToRPNHandleOperator(priorities priorityTable, tok token.Token, values, operators *stack[token.Token]) error {
+	priority, ok := priorities[tok.Type]
 	if !ok {
 		return fmt.Errorf("unexpected operator token: %d", tok.Type)
 	}
-	rightAssociative := priorityInfo.rightAssociative
 
 	for operators.len() > 0 {
 		top := operators.last()
@@ -423,11 +465,7 @@ func parseToRPNHandleOperator(tok token.Token, values, operators *stack[token.To
 			break
 		}
 
-		previousPriorityInfo := operatorPriority[top.Type]
-
-		if (rightAssociative && priorityInfo.priority < previousPriorityInfo.priority) ||
-			(!rightAssociative && priorityInfo.priority <= previousPriorityInfo.priority) {
-
+		if priority <= priorities[top.Type] {
 			operators.pop()
 			values.push(top)
 		} else {

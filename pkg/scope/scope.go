@@ -8,7 +8,22 @@ type Scope struct {
 	parent *Scope
 
 	symbols map[string]*Symbol
+
+	operatorRules OperatorRules // used only in the root scope
 }
+
+// OperatorRules selects the priority table of the binary operators in the
+// expressions that use a scope.
+type OperatorRules int
+
+const (
+	// OperatorRulesC uses the priorities of C and asm6.
+	OperatorRulesC OperatorRules = iota
+	// OperatorRulesCa65 uses the priorities of ca65: the bitwise operators and
+	// the shifts have the priority of the multiplication, and the bitwise OR
+	// has the priority of the addition.
+	OperatorRulesCa65
+)
 
 // New creates a new scope with given parent that can be nil.
 func New(parent *Scope) *Scope {
@@ -41,6 +56,30 @@ func (sc *Scope) GetSymbol(name string) (*Symbol, error) {
 	}
 
 	return nil, fmt.Errorf("symbol '%s' not found in scope", name)
+}
+
+// OperatorRules returns the operator rules of the root scope.
+func (sc *Scope) OperatorRules() OperatorRules {
+	if sc == nil {
+		return OperatorRulesC
+	}
+
+	root := sc
+	for root.parent != nil {
+		root = root.parent
+	}
+
+	return root.operatorRules
+}
+
+// SetOperatorRules sets the operator rules of the root scope.
+func (sc *Scope) SetOperatorRules(rules OperatorRules) {
+	root := sc
+	for root.parent != nil {
+		root = root.parent
+	}
+
+	root.operatorRules = rules
 }
 
 // Parent returns the parent scope.

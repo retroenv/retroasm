@@ -85,6 +85,14 @@ func (asm *Assembler[T]) Process(ctx context.Context, inputReader io.Reader) err
 // This is the primary AST-based API for library integration where AST nodes are
 // already available. For text-based assembly from readers, use Process instead.
 func (asm *Assembler[T]) ProcessAST(ctx context.Context, nodes []ast.Node) error {
+	// ca65 has other priorities for the binary operators.
+	rules := scope.OperatorRulesC
+	if asm.cfg.CompatibilityMode == config.CompatCa65 {
+		rules = scope.OperatorRulesCa65
+	}
+
+	asm.fileScope.SetOperatorRules(rules)
+
 	// First process the AST nodes
 	if err := asm.parseASTNodes(ctx, nodes); err != nil {
 		return fmt.Errorf("parsing AST nodes: %w", err)

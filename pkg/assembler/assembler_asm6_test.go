@@ -176,6 +176,40 @@ func TestAssemblerAsm6DataModifier(t *testing.T) {
 	assert.Equal(t, []byte{'B', 'C', 'D', 32, 33, 34}, b)
 }
 
+// TestAssemblerOperatorPriorities compares the operator priorities with the
+// output of ca65 and asm6f.
+func TestAssemblerOperatorPriorities(t *testing.T) {
+	const memoryConfig = "MEMORY { PRG: start = $8000, size = $100; }\nSEGMENTS { CODE: load = PRG; }\n"
+
+	tests := []struct {
+		mode     config.CompatibilityMode
+		expected []byte
+	}{
+		{
+			mode:     config.CompatCa65,
+			expected: []byte{0x02, 0x01, 0x05, 0x09, 0x01, 0x09},
+		},
+		{
+			mode:     config.CompatAsm6,
+			expected: []byte{0x04, 0x07, 0x08, 0x04, 0x01, 0x09},
+		},
+		{
+			mode:     config.CompatDefault,
+			expected: []byte{0x04, 0x07, 0x08, 0x04, 0x01, 0x09},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.mode.String(), func(t *testing.T) {
+			cfg := asmcpu6502.New()
+			cfg.CompatibilityMode = tt.mode
+			b, err := assembleText(t, cfg, memoryConfig, ".byte 5&3+1, 6^3&1, 1+1<<2, 16>>1+1, 2^3, (1+2)*3")
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, b)
+		})
+	}
+}
+
 var asm6AddressTestCode = `
 .segment "HEADER"
 DB 2

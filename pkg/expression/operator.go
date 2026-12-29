@@ -2,31 +2,67 @@ package expression
 
 import (
 	"fmt"
-	"math"
+	"slices"
 
 	"github.com/retroenv/retroasm/pkg/lexer/token"
+	"github.com/retroenv/retroasm/pkg/scope"
 )
 
-var operatorPriority = map[token.Type]struct {
-	priority         int
-	rightAssociative bool
-}{
-	token.Caret:      {priority: 3, rightAssociative: true},
-	token.Asterisk:   {priority: 2, rightAssociative: false},
-	token.Slash:      {priority: 2, rightAssociative: false},
-	token.Percent:    {priority: 2, rightAssociative: false},
-	token.ShiftLeft:  {priority: 2, rightAssociative: false},
-	token.ShiftRight: {priority: 2, rightAssociative: false},
-	token.Plus:       {priority: 1, rightAssociative: false},
-	token.Minus:      {priority: 1, rightAssociative: false},
-	token.Ampersand:  {priority: 1, rightAssociative: false},
-	token.Pipe:       {priority: 1, rightAssociative: false},
-	token.BitwiseXor: {priority: 1, rightAssociative: false},
-	token.Equals:     {priority: 1, rightAssociative: false},
-	token.Gt:         {priority: 1, rightAssociative: false},
-	token.GtE:        {priority: 1, rightAssociative: false},
-	token.Lt:         {priority: 1, rightAssociative: false},
-	token.LtE:        {priority: 1, rightAssociative: false},
+// priorityTable gives the priority of each binary operator. A higher number
+// binds more strongly. All binary operators are left associative.
+type priorityTable map[token.Type]int
+
+// cPriorities gives the priorities of C and asm6, from high to low:
+// multiplicative, additive, shift, relational, equality, bitwise AND, bitwise
+// XOR, bitwise OR.
+var cPriorities = priorityTable{
+	token.Asterisk:   8,
+	token.Slash:      8,
+	token.Percent:    8,
+	token.Plus:       7,
+	token.Minus:      7,
+	token.ShiftLeft:  6,
+	token.ShiftRight: 6,
+	token.Gt:         5,
+	token.GtE:        5,
+	token.Lt:         5,
+	token.LtE:        5,
+	token.Equals:     4,
+	token.Ampersand:  3,
+	token.Caret:      2,
+	token.BitwiseXor: 2,
+	token.Pipe:       1,
+}
+
+// ca65Priorities gives the priorities of ca65, from high to low:
+// multiplicative with the bitwise AND, XOR, and the shifts; additive with the
+// bitwise OR; comparison.
+var ca65Priorities = priorityTable{
+	token.Asterisk:   3,
+	token.Slash:      3,
+	token.Percent:    3,
+	token.Ampersand:  3,
+	token.Caret:      3,
+	token.BitwiseXor: 3,
+	token.ShiftLeft:  3,
+	token.ShiftRight: 3,
+	token.Plus:       2,
+	token.Minus:      2,
+	token.Pipe:       2,
+	token.Gt:         1,
+	token.GtE:        1,
+	token.Lt:         1,
+	token.LtE:        1,
+	token.Equals:     1,
+}
+
+// operatorPriorities returns the priority table for the operator rules of the scope.
+func operatorPriorities(sc *scope.Scope) priorityTable {
+	if sc.OperatorRules() == scope.OperatorRulesCa65 {
+		return ca65Priorities
+	}
+
+	return cPriorities
 }
 
 // evaluateOperator executes an operator.
@@ -41,10 +77,11 @@ func evaluateOperator(operator token.Type, a, b any) (any, error) {
 		return evaluateOperatorIntInt(operator, firstInt, secondInt)
 
 	case firstIsByte && secondIsInt:
-		return evaluateOperatorByteInt(operator, firstByte, secondInt)
+		// The operand can be the value of a symbol, thus the operator changes a copy.
+		return evaluateOperatorByteInt(operator, slices.Clone(firstByte), secondInt)
 
 	case firstIsByte && secondIsByte:
-		return evaluateOperatorByteByte(operator, firstByte, secondByte)
+		return evaluateOperatorByteByte(operator, slices.Clone(firstByte), secondByte)
 
 	default:
 		return 0, fmt.Errorf("unsupported operator argument type combination of %T and %T",
@@ -74,9 +111,7 @@ func evaluateOperatorIntInt(operator token.Type, a, b int64) (any, error) {
 		}
 		return a / b, nil
 
-	case token.Caret:
-		return int64(math.Pow(float64(a), float64(b))), nil
-	case token.ShiftLeft, token.ShiftRight, token.Ampersand, token.Pipe, token.BitwiseXor:
+	case token.ShiftLeft, token.ShiftRight, token.Ampersand, token.Pipe, token.BitwiseXor, token.Caret:
 		return evaluateBitwiseIntInt(operator, a, b)
 	case token.Equals:
 		return a == b, nil
@@ -104,7 +139,8 @@ func evaluateBitwiseIntInt(operator token.Type, a, b int64) (any, error) {
 		return a & b, nil
 	case token.Pipe:
 		return a | b, nil
-	case token.BitwiseXor:
+	case token.BitwiseXor, token.Caret:
+		// A binary ^ is the bitwise XOR, as in asm6, ca65, and nesasm.
 		return a ^ b, nil
 	default:
 		return 0, fmt.Errorf("unsupported bitwise operator %d", operator)
@@ -133,21 +169,25 @@ func evaluateOperatorByteInt(operator token.Type, a []byte, b int64) (any, error
 		}
 
 	case token.Percent:
+		// The operand is the low byte of b.
+		if bb == 0 {
+			return nil, errDivisionByZero
+		}
 		operate = func(v byte) byte {
 			return v % bb
 		}
 
 	case token.Slash:
-		if b == 0 {
+		if bb == 0 {
 			return nil, errDivisionByZero
 		}
 		operate = func(v byte) byte {
 			return v / bb
 		}
 
-	case token.Caret:
+	case token.Caret, token.BitwiseXor:
 		operate = func(v byte) byte {
-			return byte(math.Pow(float64(v), float64(b)))
+			return v ^ bb
 		}
 
 	default:
@@ -172,15 +212,9 @@ func evaluateOperatorByteByte(operator token.Type, a, b []byte) (any, error) {
 		return nil, err
 	}
 
-	j := 0
 	for i := range a {
-		if err := operate(i, j, a, b); err != nil {
+		if err := operate(i, i%len(b), a, b); err != nil {
 			return nil, err
-		}
-
-		j++
-		if j >= len(b) {
-			j = 0
 		}
 	}
 
@@ -210,6 +244,9 @@ func byteByteOperation(operator token.Type) (func(i, j int, a, b []byte) error, 
 
 	case token.Percent:
 		return func(i, j int, a, b []byte) error {
+			if b[j] == 0 {
+				return errDivisionByZero
+			}
 			a[i] %= b[j]
 			return nil
 		}, nil
@@ -223,9 +260,9 @@ func byteByteOperation(operator token.Type) (func(i, j int, a, b []byte) error, 
 			return nil
 		}, nil
 
-	case token.Caret:
+	case token.Caret, token.BitwiseXor:
 		return func(i, j int, a, b []byte) error {
-			a[i] = byte(math.Pow(float64(a[i]), float64(b[j])))
+			a[i] ^= b[j]
 			return nil
 		}, nil
 

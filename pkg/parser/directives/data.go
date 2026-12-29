@@ -268,6 +268,8 @@ func readDataTokens(p arch.Parser, returnOnComma bool) ([]token.Token, error) {
 		switch {
 		case tok.Type == token.Number,
 			tok.Type == token.Identifier,
+			tok.Type == token.LeftParentheses,
+			tok.Type == token.RightParentheses,
 			tok.Type.IsOperator():
 			if tok.Type == token.Identifier {
 				tok.Value = p.ScopeLocalLabel(tok.Value)
