@@ -254,7 +254,9 @@ func TestParseInstruction(t *testing.T) { //nolint:funlen
 					register: "a",
 					width:    8,
 				}),
-				[]ast.Modifier{{Operator: ast.NewOperator("+"), Value: "1"}},
+				[]ast.Modifier{
+					{Operator: ast.NewOperator("+"), Value: "1"},
+				},
 			),
 			wantErr: true,
 		},
@@ -288,7 +290,9 @@ func TestParseInstruction(t *testing.T) { //nolint:funlen
 				"ld",
 				0,
 				ast.NewInstructionArguments(ast.NewNumber(1), ast.NewNumber(2)),
-				[]ast.Modifier{{Operator: ast.NewOperator("+"), Value: "1"}},
+				[]ast.Modifier{
+					{Operator: ast.NewOperator("+"), Value: "1"},
+				},
 			),
 			wantErr: true,
 		},

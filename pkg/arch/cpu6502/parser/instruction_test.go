@@ -20,8 +20,10 @@ var resolveArg1TokenTests = []struct {
 	wantUnnamedLevel int
 }{
 	{
-		name:         "scoped identifier",
-		tokens:       []token.Token{{Type: token.Identifier, Value: "@loop"}},
+		name: "scoped identifier",
+		tokens: []token.Token{
+			{Type: token.Identifier, Value: "@loop"},
+		},
 		scopePrefix:  "main.",
 		wantType:     token.Identifier,
 		wantValue:    "main.@loop",

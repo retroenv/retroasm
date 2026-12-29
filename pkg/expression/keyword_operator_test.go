@@ -15,33 +15,57 @@ var keywordOperatorTests = []struct {
 	expected int64
 }{
 	{
-		name:     keywordOperatorShiftLeft,
-		tokens:   []token.Token{{Type: token.Number, Value: "1"}, {Type: token.Identifier, Value: keywordOperatorShiftLeft}, {Type: token.Number, Value: "4"}},
+		name: keywordOperatorShiftLeft,
+		tokens: []token.Token{
+			{Type: token.Number, Value: "1"},
+			{Type: token.Identifier, Value: keywordOperatorShiftLeft},
+			{Type: token.Number, Value: "4"},
+		},
 		expected: 16,
 	},
 	{
-		name:     keywordOperatorShiftRight,
-		tokens:   []token.Token{{Type: token.Number, Value: "16"}, {Type: token.Identifier, Value: keywordOperatorShiftRight}, {Type: token.Number, Value: "2"}},
+		name: keywordOperatorShiftRight,
+		tokens: []token.Token{
+			{Type: token.Number, Value: "16"},
+			{Type: token.Identifier, Value: keywordOperatorShiftRight},
+			{Type: token.Number, Value: "2"},
+		},
 		expected: 4,
 	},
 	{
-		name:     keywordOperatorAnd,
-		tokens:   []token.Token{{Type: token.Number, Value: "$FF"}, {Type: token.Identifier, Value: keywordOperatorAnd}, {Type: token.Number, Value: "$0F"}},
+		name: keywordOperatorAnd,
+		tokens: []token.Token{
+			{Type: token.Number, Value: "$FF"},
+			{Type: token.Identifier, Value: keywordOperatorAnd},
+			{Type: token.Number, Value: "$0F"},
+		},
 		expected: 0x0F,
 	},
 	{
-		name:     keywordOperatorOr,
-		tokens:   []token.Token{{Type: token.Number, Value: "$F0"}, {Type: token.Identifier, Value: keywordOperatorOr}, {Type: token.Number, Value: "$0F"}},
+		name: keywordOperatorOr,
+		tokens: []token.Token{
+			{Type: token.Number, Value: "$F0"},
+			{Type: token.Identifier, Value: keywordOperatorOr},
+			{Type: token.Number, Value: "$0F"},
+		},
 		expected: 0xFF,
 	},
 	{
-		name:     keywordOperatorXor,
-		tokens:   []token.Token{{Type: token.Number, Value: "$FF"}, {Type: token.Identifier, Value: keywordOperatorXor}, {Type: token.Number, Value: "$0F"}},
+		name: keywordOperatorXor,
+		tokens: []token.Token{
+			{Type: token.Number, Value: "$FF"},
+			{Type: token.Identifier, Value: keywordOperatorXor},
+			{Type: token.Number, Value: "$0F"},
+		},
 		expected: 0xF0,
 	},
 	{
-		name:     "case insensitive shl",
-		tokens:   []token.Token{{Type: token.Number, Value: "1"}, {Type: token.Identifier, Value: strings.ToLower(keywordOperatorShiftLeft)}, {Type: token.Number, Value: "3"}},
+		name: "case insensitive shl",
+		tokens: []token.Token{
+			{Type: token.Number, Value: "1"},
+			{Type: token.Identifier, Value: strings.ToLower(keywordOperatorShiftLeft)},
+			{Type: token.Number, Value: "3"},
+		},
 		expected: 8,
 	},
 }
@@ -65,23 +89,39 @@ func TestBitwiseOperatorTokenTypes(t *testing.T) {
 		expected int64
 	}{
 		{
-			name:     "pipe as bitwise OR",
-			tokens:   []token.Token{{Type: token.Number, Value: "$F0"}, {Type: token.Pipe}, {Type: token.Number, Value: "$0F"}},
+			name: "pipe as bitwise OR",
+			tokens: []token.Token{
+				{Type: token.Number, Value: "$F0"},
+				{Type: token.Pipe},
+				{Type: token.Number, Value: "$0F"},
+			},
 			expected: 0xFF,
 		},
 		{
-			name:     "ampersand as bitwise AND",
-			tokens:   []token.Token{{Type: token.Number, Value: "$FF"}, {Type: token.Ampersand}, {Type: token.Number, Value: "$0F"}},
+			name: "ampersand as bitwise AND",
+			tokens: []token.Token{
+				{Type: token.Number, Value: "$FF"},
+				{Type: token.Ampersand},
+				{Type: token.Number, Value: "$0F"},
+			},
 			expected: 0x0F,
 		},
 		{
-			name:     "shift left token",
-			tokens:   []token.Token{{Type: token.Number, Value: "1"}, {Type: token.ShiftLeft}, {Type: token.Number, Value: "8"}},
+			name: "shift left token",
+			tokens: []token.Token{
+				{Type: token.Number, Value: "1"},
+				{Type: token.ShiftLeft},
+				{Type: token.Number, Value: "8"},
+			},
 			expected: 256,
 		},
 		{
-			name:     "shift right token",
-			tokens:   []token.Token{{Type: token.Number, Value: "256"}, {Type: token.ShiftRight}, {Type: token.Number, Value: "4"}},
+			name: "shift right token",
+			tokens: []token.Token{
+				{Type: token.Number, Value: "256"},
+				{Type: token.ShiftRight},
+				{Type: token.Number, Value: "4"},
+			},
 			expected: 16,
 		},
 	}

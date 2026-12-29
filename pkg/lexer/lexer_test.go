@@ -15,12 +15,22 @@ func TestLexer(t *testing.T) {
 		input    string
 		expected []token.Token
 	}{
-		{`"test"`, []token.Token{{Type: token.Identifier, Value: `"test"`}}},
-		{`"he said \"hi\""`, []token.Token{{Type: token.Identifier, Value: `"he said \"hi\""`}}},
-		{`"a\"b\"c"`, []token.Token{{Type: token.Identifier, Value: `"a\"b\"c"`}}},
-		{`"escaped \\"`, []token.Token{{Type: token.Identifier, Value: `"escaped \\"`}}},
+		{`"test"`, []token.Token{
+			{Type: token.Identifier, Value: `"test"`},
+		}},
+		{`"he said \"hi\""`, []token.Token{
+			{Type: token.Identifier, Value: `"he said \"hi\""`},
+		}},
+		{`"a\"b\"c"`, []token.Token{
+			{Type: token.Identifier, Value: `"a\"b\"c"`},
+		}},
+		{`"escaped \\"`, []token.Token{
+			{Type: token.Identifier, Value: `"escaped \\"`},
+		}},
 		{"", nil},
-		{"rti", []token.Token{{Type: token.Identifier, Value: "rti"}}},
+		{"rti", []token.Token{
+			{Type: token.Identifier, Value: "rti"},
+		}},
 		{"label:", []token.Token{
 			{Type: token.Identifier, Value: "label"},
 			{Type: token.Colon},
@@ -29,8 +39,12 @@ func TestLexer(t *testing.T) {
 			{Type: token.Identifier, Value: "bcc"},
 			{Type: token.Identifier, Value: "label"},
 		}},
-		{" // comment", []token.Token{{Type: token.Comment, Value: "comment"}}},
-		{" ;comment", []token.Token{{Type: token.Comment, Value: "comment"}}},
+		{" // comment", []token.Token{
+			{Type: token.Comment, Value: "comment"},
+		}},
+		{" ;comment", []token.Token{
+			{Type: token.Comment, Value: "comment"},
+		}},
 		{" var_a = 1", []token.Token{
 			{Type: token.Identifier, Value: "var_a"},
 			{Type: token.Assign},
@@ -70,7 +84,9 @@ func TestLexer(t *testing.T) {
 			{Type: token.Identifier, Value: "lda"},
 			{Type: token.Number, Value: "#%10001000"},
 		}},
-		{"3c", []token.Token{{Type: token.Number, Value: "3c"}}},
+		{"3c", []token.Token{
+			{Type: token.Number, Value: "3c"},
+		}},
 		// decimal prefix without hex prefix stops at hex letters (identifier, not number)
 		{"lda #FIRST_SOLID", []token.Token{
 			{Type: token.Identifier, Value: "lda"},
