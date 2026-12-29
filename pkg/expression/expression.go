@@ -154,7 +154,8 @@ func (e *Expression) SetValue(value int64) {
 	e.evaluated = true
 }
 
-// Evaluate the expression. The returned value can be of can be of type int64, []byte or bool.
+// Evaluate the expression. The returned value is of type int64 or []byte.
+// A comparison gives 1 or 0.
 func (e *Expression) Evaluate(scope *scope.Scope, dataWidth int) (any, error) {
 	if dataWidth < 0 {
 		return 0, fmt.Errorf("invalid data width: %d", dataWidth)
@@ -173,7 +174,7 @@ func (e *Expression) Evaluate(scope *scope.Scope, dataWidth int) (any, error) {
 }
 
 // EvaluateAtProgramCounter evaluates the expression using the current program counter.
-// The returned value can be of can be of type int64, []byte or bool.
+// The returned value is of type int64 or []byte. A comparison gives 1 or 0.
 func (e *Expression) EvaluateAtProgramCounter(scope *scope.Scope, dataWidth int, programCounter uint64) (any, error) {
 	if dataWidth < 0 {
 		return 0, fmt.Errorf("invalid data width: %d", dataWidth)
@@ -517,6 +518,15 @@ func evaluateRPN(tokens []token.Token, dataWidth int) (any, error) {
 		val, err := evaluateOperator(tok.Type, arg1, arg2)
 		if err != nil {
 			return 0, err
+		}
+
+		// As in ca65, a comparison gives 1 if it is true and 0 if it is false.
+		// Thus a comparison can be an operand, a data value, or the value of a symbol.
+		if result, ok := val.(bool); ok {
+			val = int64(0)
+			if result {
+				val = int64(1)
+			}
 		}
 
 		// push result back to stack

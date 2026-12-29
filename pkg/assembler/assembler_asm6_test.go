@@ -547,6 +547,14 @@ func TestAssemblerAsm6IfElseElseIfEndif(t *testing.T) {
 	assert.ErrorIs(t, err, errExpressionCantReferenceProgramCounter)
 }
 
+func TestAssemblerNumberCondition(t *testing.T) {
+	const memoryConfig = "MEMORY { PRG: start = $8000, size = $100; }\nSEGMENTS { CODE: load = PRG; }\n"
+
+	b, err := assembleText(t, asmcpu6502.New(), memoryConfig, ".if 0\nnop\n.elseif 5&3\ninx\n.endif")
+	assert.NoError(t, err)
+	assert.Equal(t, []byte{0xe8}, b)
+}
+
 var asm6IfIfdefTestCode = `
 .segment "HEADER"
 i=1

@@ -207,7 +207,7 @@ func dataExpressionSize(tokens []token.Token, width int) int {
 			values++
 			operandExpected = false
 
-		case tok.Type.IsOperator():
+		case tok.Type.IsOperator() || tok.Type == token.Assign: // a single = compares
 			unary := operandExpected && (tok.Type == token.Lt || tok.Type == token.Gt || tok.Type == token.Caret)
 			if !unary {
 				values--
@@ -277,18 +277,9 @@ func parseConfigExpression[T any](expEval *expressionEvaluation[T], cfg ast.Conf
 }
 
 func parseIfCondition[T any](expEval *expressionEvaluation[T], cond ast.If) error {
-	if cond.Condition.IsEvaluatedAtAddressAssign() {
-		return errExpressionCantReferenceProgramCounter
-	}
-
-	value, err := cond.Condition.Evaluate(expEval.currentScope, expEval.arch.AddressWidth())
+	conditionMet, err := evaluateCondition(expEval, cond.Condition)
 	if err != nil {
-		return fmt.Errorf("evaluating if condition at program counter: %w", err)
-	}
-
-	conditionMet, ok := value.(bool)
-	if !ok {
-		return fmt.Errorf("unsupported expression value type %T", value)
+		return err
 	}
 
 	ctx := &conditionalContext{
@@ -298,6 +289,26 @@ func parseIfCondition[T any](expEval *expressionEvaluation[T], cond ast.If) erro
 	expEval.currentContext = ctx
 
 	return nil
+}
+
+// evaluateCondition evaluates the condition of an if or else if directive.
+// A number that is not zero is a met condition.
+func evaluateCondition[T any](expEval *expressionEvaluation[T], condition *expression.Expression) (bool, error) {
+	if condition.IsEvaluatedAtAddressAssign() {
+		return false, errExpressionCantReferenceProgramCounter
+	}
+
+	value, err := condition.Evaluate(expEval.currentScope, expEval.arch.AddressWidth())
+	if err != nil {
+		return false, fmt.Errorf("evaluating if condition: %w", err)
+	}
+
+	v, ok := value.(int64)
+	if !ok {
+		return false, fmt.Errorf("unsupported expression value type %T", value)
+	}
+
+	return v != 0, nil
 }
 
 func parseIfdefCondition[T any](expEval *expressionEvaluation[T], cond ast.Ifdef) {
@@ -325,18 +336,10 @@ func parseElseIfCondition[T any](expEval *expressionEvaluation[T], cond ast.Else
 	if expEval.currentContext.parent == nil {
 		return errConditionOutsideIfContext
 	}
-	if cond.Condition.IsEvaluatedAtAddressAssign() {
-		return errExpressionCantReferenceProgramCounter
-	}
 
-	value, err := cond.Condition.Evaluate(expEval.currentScope, expEval.arch.AddressWidth())
+	conditionMet, err := evaluateCondition(expEval, cond.Condition)
 	if err != nil {
-		return fmt.Errorf("evaluating if condition at program counter: %w", err)
-	}
-
-	conditionMet, ok := value.(bool)
-	if !ok {
-		return fmt.Errorf("unsupported expression value type %T", value)
+		return err
 	}
 
 	expEval.currentContext.processNodes = conditionMet

@@ -29,8 +29,8 @@ func TestExpression(t *testing.T) {
 		{input: "<$07d6", expected: 0xd6},
 		{input: ">$123456", expected: 0x34},
 		{input: "^$123456", expected: 0x12},
-		{input: "1<2", expected: true},
-		{input: "2>1", expected: true},
+		{input: "1<2", expected: 1},
+		{input: "2>1", expected: 1},
 		// Commas retain each independently evaluated data value.
 		{input: "1+2,3+4", expected: []byte{3, 7}},
 		{input: "8,<$1234,>$1234,39,24", expected: []byte{8, 0x34, 0x12, 39, 24}},
@@ -41,6 +41,11 @@ func TestExpression(t *testing.T) {
 		{input: "6^3&1", expected: 7},
 		{input: "1+1<<2", expected: 8},
 		{input: "16>>1+1", expected: 4},
+		{input: "3==1+2", expected: 1},
+		{input: "3=1+2", expected: 1},
+		{input: "1<<2==4", expected: 1},
+		{input: "2<1+2", expected: 1},
+		{input: "2>1+2", expected: 0},
 		{input: "8-2-1", expected: 5},
 		{input: "(1+2)*", expectError: true},
 		{input: "(1+2", expectError: true},
@@ -173,4 +178,22 @@ func runEvaluation(t *testing.T, lex *lexer.Lexer) (any, error) {
 	}
 
 	return e.Evaluate(sc, 1)
+}
+
+func TestExpression_ComparisonAsOperand(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected any
+	}{
+		{input: "(1<2)+1", expected: int64(2)},
+		{input: "(1<2)*(2<1)", expected: int64(0)},
+		{input: "1<2,2<1", expected: []byte{1, 0}},
+	}
+
+	for _, tt := range tests {
+		lex := lexer.New(lexer.Config{CommentPrefixes: []string{";"}}, strings.NewReader(tt.input))
+		value, err := runEvaluation(t, lex)
+		assert.NoError(t, err, tt.input)
+		assert.Equal(t, tt.expected, value, tt.input)
+	}
 }

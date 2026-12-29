@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	asmcpu6502 "github.com/retroenv/retroasm/pkg/arch/cpu6502"
+	"github.com/retroenv/retroasm/pkg/assembler/config"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -162,6 +163,28 @@ func TestAssemblerCa65BlueExample(t *testing.T) {
 	b := buf.Bytes()
 	sum := crc32.Checksum(b[16:], crc32q) // skip header for checksum
 	assert.Equal(t, 0x79de3906, sum)
+}
+
+// TestAssemblerComparisonValue checks that a comparison gives 1 or 0 as in
+// ca65, in data, in a symbol value, and in a condition.
+func TestAssemblerComparisonValue(t *testing.T) {
+	const memoryConfig = "MEMORY { PRG: start = $8000, size = $100; }\nSEGMENTS { CODE: load = PRG; }\n"
+
+	cfg := asmcpu6502.New()
+	cfg.CompatibilityMode = config.CompatCa65
+	b, err := assembleText(t, cfg, memoryConfig, ".byte 1<2, 2<1\nx = 3 = 3\n.byte x\n.if 1<2\nnop\n.endif")
+	assert.NoError(t, err)
+	assert.Equal(t, []byte{0x01, 0x00, 0x01, 0xea}, b)
+}
+
+// TestAssemblerComparisonForwardLabel checks the size of a comparison with a
+// label that has no address yet.
+func TestAssemblerComparisonForwardLabel(t *testing.T) {
+	const memoryConfig = "MEMORY { PRG: start = $8000, size = $100; }\nSEGMENTS { CODE: load = PRG; }\n"
+
+	b, err := assembleText(t, asmcpu6502.New(), memoryConfig, ".byte label=$8002, label<$8002\nlabel:\nnop")
+	assert.NoError(t, err)
+	assert.Equal(t, []byte{0x01, 0x00, 0xea}, b)
 }
 
 var unitTestConfig = `
