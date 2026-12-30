@@ -117,6 +117,8 @@ func printBanner(options *optionFlags) {
 		fmt.Println("[-------------------------------------]")
 		fmt.Println("[ retroasm - retro computer assembler ]")
 		fmt.Printf("[-------------------------------------]\n\n")
-		options.logger.Info("Build info", log.String("version", buildinfo.Version(version, commit, date)))
+		options.logger.Info("Build info", log.StringFunc("version", func() string {
+			return buildinfo.Version(version, commit, date)
+		}))
 	}
 }
