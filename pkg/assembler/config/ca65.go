@@ -300,6 +300,11 @@ func parseCa65MemoryArea(ar *ca65Area, mem *Memory, ignoreUnknownKeys bool) erro
 			}
 			mem.FillValue = byte(i)
 
+		case "bank":
+			if err := parseCa65MemoryBank(mem, value); err != nil {
+				return err
+			}
+
 		case "fill":
 			switch value {
 			case yes:
@@ -315,6 +320,18 @@ func parseCa65MemoryArea(ar *ca65Area, mem *Memory, ignoreUnknownKeys bool) erro
 			}
 		}
 	}
+
+	return nil
+}
+
+// parseCa65MemoryBank sets the bank number of a memory area.
+func parseCa65MemoryBank(mem *Memory, value string) error {
+	bank, err := number.Parse(value)
+	if err != nil {
+		return fmt.Errorf("parsing number '%s': %w", value, err)
+	}
+	mem.Bank = bank
+	mem.HasBank = true
 
 	return nil
 }

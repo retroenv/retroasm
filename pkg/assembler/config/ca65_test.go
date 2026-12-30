@@ -177,3 +177,24 @@ func TestConfigReadCa65ConfigAttributeValues(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigReadCa65Config_MemoryBank(t *testing.T) {
+	input := []byte(`
+MEMORY {
+	FIXED: start = $8000, size = $4000;
+	BANK0: start = $c000, size = $1000, bank = 0;
+	BANK1: start = $c000, size = $1000, bank = $11;
+}
+SEGMENTS { CODE: load = FIXED; COLD0: load = BANK0; COLD1: load = BANK1; }
+`)
+	var cfg Config[*cpu6502.Instruction]
+	assert.NoError(t, cfg.ReadCa65Config(bytes.NewReader(input)))
+	assert.False(t, cfg.Segments["CODE"].HasBank)
+	assert.True(t, cfg.Segments["COLD0"].HasBank)
+	assert.Equal(t, uint64(0), cfg.Segments["COLD0"].Bank)
+	assert.True(t, cfg.Segments["COLD1"].HasBank)
+	assert.Equal(t, uint64(0x11), cfg.Segments["COLD1"].Bank)
+
+	invalid := []byte("MEMORY { BANK0: start = $c000, size = $1000, bank = x; }\nSEGMENTS { CODE: load = BANK0; }\n")
+	assert.Error(t, cfg.ReadCa65Config(bytes.NewReader(invalid)))
+}

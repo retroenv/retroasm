@@ -37,6 +37,11 @@ type Memory struct {
 
 	Fill      bool
 	FillValue byte
+
+	// Bank is the value of the ca65 bank attribute. HasBank is false when the
+	// area has no bank attribute.
+	Bank    uint64
+	HasBank bool
 }
 
 // Segment contains the extended configuration for a memory segment.

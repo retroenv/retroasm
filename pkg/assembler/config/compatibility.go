@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/retroenv/retroasm/pkg/lexer"
 )
 
 // ErrInvalidCompatibilityMode indicates an unrecognized compatibility mode string.
@@ -59,6 +61,21 @@ func (m CompatibilityMode) AsteriskProgramCounter() bool {
 // BankByteOperator returns whether this mode supports ^ as bank byte (bits 16-23) operator.
 func (m CompatibilityMode) BankByteOperator() bool {
 	return m == CompatX816 || m == CompatCa65
+}
+
+// BlockComments returns the comment blocks of this mode for the lexer.
+// x816 mode skips the text from .comment through the next .end.
+func (m CompatibilityMode) BlockComments() []lexer.BlockComment {
+	if m != CompatX816 {
+		return nil
+	}
+
+	return []lexer.BlockComment{
+		{
+			Start: ".comment",
+			End:   ".end",
+		},
+	}
 }
 
 // ColonOptionalLabels returns whether this mode treats trailing colons on labels as optional.

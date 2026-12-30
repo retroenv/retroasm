@@ -3,6 +3,7 @@ package config
 import (
 	"testing"
 
+	"github.com/retroenv/retroasm/pkg/lexer"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -121,4 +122,17 @@ func TestCompatibilityMode_NesasmFeatures(t *testing.T) {
 		assert.True(t, CompatCa65.BankByteOperator())
 		assert.False(t, CompatNesasm.BankByteOperator())
 	})
+}
+
+func TestCompatibilityModeBlockComments(t *testing.T) {
+	assert.Equal(t, []lexer.BlockComment{
+		{
+			Start: ".comment",
+			End:   ".end",
+		},
+	}, CompatX816.BlockComments())
+
+	for _, mode := range []CompatibilityMode{CompatDefault, CompatAsm6, CompatCa65, CompatNesasm} {
+		assert.Len(t, mode.BlockComments(), 0, mode.String())
+	}
 }
