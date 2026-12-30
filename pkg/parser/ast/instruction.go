@@ -52,6 +52,11 @@ func (id OpcodeID) ValidFor(architecture arch.Architecture) bool {
 	return id.Architecture == architecture && id.Value != 0
 }
 
+// ArgumentSymbolName returns the instruction argument's label or identifier name.
+func (i Instruction) ArgumentSymbolName() string {
+	return SymbolName(i.Argument)
+}
+
 // SetOpcodeID sets the architecture-scoped opcode identifier.
 func (i *Instruction) SetOpcodeID(id OpcodeID) {
 	i.OpcodeID = id
@@ -59,18 +64,14 @@ func (i *Instruction) SetOpcodeID(id OpcodeID) {
 
 // Copy returns a copy of the instruction node.
 func (i Instruction) Copy() Node {
-	var arg Node
-	if i.Argument != nil {
-		arg = i.Argument.Copy()
-	}
-
+	metadata, arg := copyInstructionArgumentAndMetadata(i)
 	return Instruction{
-		node:       i.node,
+		node:       metadata,
 		OpcodeID:   i.OpcodeID,
 		Name:       i.Name,
 		Addressing: i.Addressing,
 		Argument:   arg,
-		Modifier:   slices.Clone(i.Modifier),
+		Modifier:   copyInstructionModifiers(i.Modifier),
 	}
 }
 
@@ -89,4 +90,53 @@ func WithInstructionOpcodeID(n Node, id OpcodeID) Node {
 	}
 
 	return n
+}
+
+func copyInstructionArgumentAndMetadata(i Instruction) (*node, Node) {
+	switch argument := i.Argument.(type) {
+	case Number:
+		metadata, operandMetadata := copyInstructionMetadata(i.node, argument.node)
+		argument.node = operandMetadata
+		return metadata, argument
+
+	case Identifier:
+		metadata, operandMetadata := copyInstructionMetadata(i.node, argument.node)
+		argument.node = operandMetadata
+		argument.Arguments = slices.Clone(argument.Arguments)
+
+		return metadata, argument
+
+	default:
+		var argumentCopy Node
+		if i.Argument != nil {
+			argumentCopy = i.Argument.Copy()
+		}
+
+		return i.node.copyNode(), argumentCopy
+	}
+}
+
+// The instruction and operand have separate metadata in one allocation.
+func copyInstructionMetadata(instruction, operand *node) (*node, *node) {
+	metadata := &[2]node{}
+	if instruction != nil {
+		metadata[0] = *instruction
+	}
+
+	if operand != nil {
+		metadata[1] = *operand
+	}
+
+	return &metadata[0], &metadata[1]
+}
+
+func copyInstructionModifiers(modifiers []Modifier) []Modifier {
+	copied := slices.Clone(modifiers)
+	for index := range copied {
+		if copied[index].Operator.node != nil {
+			copied[index].Operator.node = copied[index].Operator.node.copyNode()
+		}
+	}
+
+	return copied
 }

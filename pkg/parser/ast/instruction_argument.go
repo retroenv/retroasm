@@ -33,7 +33,7 @@ func NewInstructionArguments(values ...Node) InstructionArguments {
 // Copy returns a copy of the instruction argument node.
 func (a InstructionArgument) Copy() Node {
 	return InstructionArgument{
-		node:  a.node,
+		node:  a.node.copyNode(),
 		Value: a.Value,
 	}
 }
@@ -46,7 +46,7 @@ func (a InstructionArguments) Copy() Node {
 	}
 
 	return InstructionArguments{
-		node:   a.node,
+		node:   a.node.copyNode(),
 		Values: values,
 	}
 }

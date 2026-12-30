@@ -1,6 +1,8 @@
 package ast
 
 import (
+	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/retroenv/retroasm/pkg/expression"
@@ -9,37 +11,124 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
-func TestNode_SetComment(t *testing.T) {
-	t.Run("set comment on base node", func(t *testing.T) {
-		n := &node{}
-		n.SetComment("test comment")
-		assert.Equal(t, "test comment", n.comment.Message)
-	})
+func TestNodeCopyPreservesMetadata(t *testing.T) {
+	original := &node{comment: "original"}
+	copied := original.copyNode()
+	assert.Equal(t, "original", copied.inlineComment())
 
-	t.Run("set comment on instruction", func(t *testing.T) {
-		inst := NewInstruction("nop", 0, NewNumber(42), nil)
-		inst.SetComment("instruction comment")
-		assert.NotNil(t, inst.Copy())
-	})
+	copied.SetComment("copy")
+	assert.Equal(t, "original", original.inlineComment())
 
-	t.Run("set comment on label", func(t *testing.T) {
-		label := NewLabel("main")
-		label.SetComment("main function entry")
-
-		copied, ok := label.Copy().(Label)
-		assert.True(t, ok)
-		assert.Equal(t, "main", copied.Name)
-	})
+	var empty *node
+	copyOfEmpty := empty.copyNode()
+	assert.Empty(t, copyOfEmpty.inlineComment())
+	copyOfEmpty.SetComment("new comment")
+	assert.Equal(t, "new comment", copyOfEmpty.inlineComment())
 }
 
-func TestInstruction_Copy(t *testing.T) {
-	original := NewInstruction("lda", 1, NewNumber(42), nil)
-	original.SetComment("load accumulator")
+// TestNodeCopies checks that a copy keeps each field and owns its comment.
+func TestNodeCopies(t *testing.T) {
+	for _, node := range nodeCopyCases() {
+		t.Run(fmt.Sprintf("%T", node), func(t *testing.T) {
+			original := fillScalarFields(node)
+			original.SetComment("original")
+			copied := original.Copy()
+			assert.Equal(t, original, copied)
+			copied.SetComment("copy")
 
-	copied, ok := original.Copy().(Instruction)
-	assert.True(t, ok)
-	assert.Equal(t, "lda", copied.Name)
-	assert.Equal(t, 1, copied.Addressing)
+			assert.Equal(t, "original", InlineComment(original))
+			assert.Equal(t, "copy", InlineComment(copied))
+		})
+	}
+
+	assert.Empty(t, InlineComment(&Comment{Message: "standalone"}))
+}
+
+func nodeCopyCases() []Node {
+	return []Node{
+		NewInstruction("nop", 0, nil, nil),
+		NewLabel("entry"),
+		NewNumber(1),
+		NewIdentifier("value"),
+		NewExpression(token.Token{
+			Type:  token.Number,
+			Value: "1",
+		}),
+		NewOperator("+"),
+		NewRegisterValue(1, NewNumber(2)),
+		NewRegisterRegisterValue(1, 2, NewNumber(3)),
+		NewInstructionArgument(1),
+		NewInstructionArguments(NewNumber(1)),
+		NewData(DataType, 1),
+		NewAlias("value"),
+		NewBank(1),
+		NewBase(nil),
+		NewOffsetCounter(1),
+		NewSegment("code"),
+		NewIf(nil),
+		NewIfdef("value"),
+		NewIfndef("value"),
+		NewElse(),
+		NewElseIf(nil),
+		NewEndif(),
+		Configuration{
+			node:       &node{},
+			Item:       ConfigMapper,
+			Expression: expression.New(),
+		},
+		NewRept(nil),
+		NewEndr(),
+		NewScope("local"),
+		NewScopeEnd(),
+		NewEnum(nil),
+		NewEnumEnd(),
+		NewFunction("main"),
+		NewFunctionEnd(),
+		NewInclude("data.bin", true, 0, 1),
+		NewMacro("load"),
+		NewError("failure"),
+		NewVariable("value", 1),
+	}
+}
+
+// fillScalarFields returns the node with a nonzero value in each exported
+// scalar field, thus a field that Copy does not keep makes a difference.
+func fillScalarFields(original Node) Node {
+	value := reflect.New(reflect.TypeOf(original)).Elem()
+	value.Set(reflect.ValueOf(original))
+	for _, field := range reflect.VisibleFields(value.Type()) {
+		target := value.FieldByIndex(field.Index)
+		if !target.CanSet() || !target.IsZero() {
+			continue
+		}
+
+		switch {
+		case target.CanInt():
+			target.SetInt(1)
+		case target.CanUint():
+			target.SetUint(1)
+		case target.Kind() == reflect.Bool:
+			target.SetBool(true)
+		case target.Kind() == reflect.String:
+			target.SetString("filled")
+		}
+	}
+
+	return value.Interface().(Node)
+}
+
+func TestInstructionFromNode(t *testing.T) {
+	instr := NewInstruction("lda", 1, NewNumber(42), nil)
+
+	for _, node := range []Node{instr, &instr} {
+		got, ok := InstructionFromNode(node)
+		assert.True(t, ok)
+		assert.Equal(t, instr, got)
+	}
+
+	var nilInstr *Instruction
+	_, ok := InstructionFromNode(nilInstr)
+	assert.False(t, ok)
 }
 
 func TestWithInstructionOpcodeID(t *testing.T) {
@@ -47,7 +136,7 @@ func TestWithInstructionOpcodeID(t *testing.T) {
 	original := NewInstruction("ld", 0, nil, nil)
 
 	updated := WithInstructionOpcodeID(original, identity)
-	instruction, ok := updated.(Instruction)
+	instruction, ok := InstructionFromNode(updated)
 	assert.True(t, ok)
 	assert.Equal(t, identity, instruction.OpcodeID)
 	assert.Equal(t, OpcodeID{}, original.OpcodeID)
@@ -55,21 +144,131 @@ func TestWithInstructionOpcodeID(t *testing.T) {
 	assert.False(t, identity.ValidFor(arch.SM83))
 }
 
-func TestLabel_Copy(t *testing.T) {
-	original := NewLabel("loop")
-	original.SetComment("main loop")
+func TestIsInstruction(t *testing.T) {
+	instr := NewInstruction("nop", 0, nil, nil)
+	assert.True(t, IsInstruction(instr))
+	assert.True(t, IsInstruction(&instr))
 
-	copied, ok := original.Copy().(Label)
-	assert.True(t, ok)
-	assert.Equal(t, "loop", copied.Name)
+	var nilInstr *Instruction
+	assert.False(t, IsInstruction(nilInstr))
+	assert.False(t, IsInstruction(NewNumber(1)))
 }
 
-func TestNumber_Copy(t *testing.T) {
-	original := NewNumber(255)
+func TestIsLabel(t *testing.T) {
+	label := NewLabel("loop")
+	assert.True(t, IsLabel(label))
+	assert.True(t, IsLabel(&label))
 
-	copied, ok := original.Copy().(Number)
-	assert.True(t, ok)
-	assert.Equal(t, uint64(255), copied.Value)
+	var nilLabel *Label
+	assert.False(t, IsLabel(nilLabel))
+	assert.False(t, IsLabel(NewNumber(1)))
+}
+
+func TestLabelIndices(t *testing.T) {
+	label := NewLabel("start")
+	nodes := []Node{
+		&label,
+		NewInstruction("nop", 0, nil, nil),
+		NewLabel("done"),
+	}
+
+	indices := LabelIndices(nodes)
+	assert.Len(t, indices, 2)
+	assert.Equal(t, 0, indices["start"])
+	assert.Equal(t, 2, indices["done"])
+}
+
+func TestFillLabelIndices(t *testing.T) {
+	indices := map[string]int{"stale": 7}
+	FillLabelIndices([]Node{NewLabel("only")}, indices)
+
+	assert.Len(t, indices, 1)
+	assert.Equal(t, 0, indices["only"])
+}
+
+func TestIdentifierName(t *testing.T) {
+	identifier := NewIdentifier("target")
+
+	for _, node := range []Node{identifier, &identifier} {
+		got, ok := IdentifierName(node)
+		assert.True(t, ok)
+		assert.Equal(t, identifier.Name, got)
+	}
+
+	var nilIdentifier *Identifier
+	_, ok := IdentifierName(nilIdentifier)
+	assert.False(t, ok)
+}
+
+func TestLabelName(t *testing.T) {
+	label := NewLabel("loop")
+
+	for _, node := range []Node{label, &label} {
+		got, ok := LabelName(node)
+		assert.True(t, ok)
+		assert.Equal(t, label.Name, got)
+	}
+
+	var nilLabel *Label
+	_, ok := LabelName(nilLabel)
+	assert.False(t, ok)
+}
+
+func TestNumberValue(t *testing.T) {
+	number := NewNumber(42)
+
+	for _, node := range []Node{number, &number} {
+		got, ok := NumberValue(node)
+		assert.True(t, ok)
+		assert.Equal(t, number.Value, got)
+	}
+
+	var nilNumber *Number
+	_, ok := NumberValue(nilNumber)
+	assert.False(t, ok)
+}
+
+func TestSymbolName(t *testing.T) {
+	label := NewLabel("loop")
+	identifier := NewIdentifier("target")
+	tests := []struct {
+		node Node
+		want string
+	}{
+		{node: label, want: label.Name},
+		{node: &label, want: label.Name},
+		{node: identifier, want: identifier.Name},
+		{node: &identifier, want: identifier.Name},
+	}
+	for _, test := range tests {
+		assert.Equal(t, test.want, SymbolName(test.node))
+	}
+
+	var nilIdentifier *Identifier
+	assert.Equal(t, "", SymbolName(nilIdentifier))
+}
+
+func TestSameOperand(t *testing.T) {
+	number := NewNumber(42)
+	identifier := NewIdentifier("target")
+	label := NewLabel("target")
+
+	assert.True(t, SameOperand(number, &number))
+	assert.True(t, SameOperand(identifier, &label))
+	assert.True(t, SameOperand(nil, nil))
+	assert.False(t, SameOperand(number, identifier))
+	assert.False(t, SameOperand(identifier, NewIdentifier("other")))
+}
+
+func TestInstruction_ArgumentSymbolName(t *testing.T) {
+	labelInstr := NewInstruction("beq", 1, NewLabel("done"), nil)
+	assert.Equal(t, "done", labelInstr.ArgumentSymbolName())
+
+	identifierInstr := NewInstruction("jmp", 1, NewIdentifier("main"), nil)
+	assert.Equal(t, "main", identifierInstr.ArgumentSymbolName())
+
+	numberInstr := NewInstruction("lda", 1, NewNumber(42), nil)
+	assert.Equal(t, "", numberInstr.ArgumentSymbolName())
 }
 
 func TestExpression_Copy(t *testing.T) {
@@ -120,68 +319,14 @@ func TestData_Copy(t *testing.T) {
 	})
 }
 
-func TestScope_Copy(t *testing.T) {
-	original := NewScope("inner")
-	original.SetComment("nested scope")
+func TestConfiguration_CopyWithoutExpression(t *testing.T) {
+	// A numeric configuration has no expression, so its copy must keep a nil expression.
+	original := NewConfiguration(ConfigMapper)
+	original.Value = 4
 
-	copied, ok := original.Copy().(Scope)
+	copied, ok := original.Copy().(Configuration)
 	assert.True(t, ok)
-	assert.Equal(t, "inner", copied.Name)
-}
-
-func TestScopeEnd_Copy(t *testing.T) {
-	original := NewScopeEnd()
-	original.SetComment("end nested scope")
-
-	_, ok := original.Copy().(ScopeEnd)
-	assert.True(t, ok)
-}
-
-func TestAlias_Copy(t *testing.T) {
-	original := NewAlias("SCREEN")
-
-	copied, ok := original.Copy().(Alias)
-	assert.True(t, ok)
-	assert.Equal(t, "SCREEN", copied.Name)
-}
-
-func TestOffsetCounter_Copy(t *testing.T) {
-	original := NewOffsetCounter(42)
-	assert.Equal(t, uint64(42), original.Number)
-
-	copyOC, ok := original.Copy().(OffsetCounter)
-	assert.True(t, ok)
-	assert.Equal(t, uint64(42), copyOC.Number)
-}
-
-func TestAST_EdgeCases(t *testing.T) {
-	t.Run("empty string values", func(t *testing.T) {
-		label := NewLabel("")
-		assert.Equal(t, "", label.Name)
-
-		alias := NewAlias("")
-		assert.Equal(t, "", alias.Name)
-
-		ident := NewIdentifier("")
-		assert.Equal(t, "", ident.Name)
-	})
-
-	t.Run("zero values", func(t *testing.T) {
-		num := NewNumber(0)
-		assert.Equal(t, uint64(0), num.Value)
-
-		bank := NewBank(0)
-		assert.Equal(t, 0, bank.Number)
-
-		variable := NewVariable("var", 0)
-		assert.Equal(t, 0, variable.Size)
-	})
-
-	t.Run("negative values where applicable", func(t *testing.T) {
-		bank := NewBank(-1)
-		assert.Equal(t, -1, bank.Number)
-
-		variable := NewVariable("var", -5)
-		assert.Equal(t, -5, variable.Size)
-	})
+	assert.Equal(t, ConfigMapper, copied.Item)
+	assert.Equal(t, uint64(4), copied.Value)
+	assert.Nil(t, copied.Expression)
 }

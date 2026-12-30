@@ -4,9 +4,11 @@ package ast
 type Variable struct {
 	*node
 
-	Name             string
-	Size             int
-	UseOffsetCounter bool // TODO support
+	Name string
+	Size int
+	// UseOffsetCounter is true for a NESASM .rs reservation. The assembler
+	// does not support it and returns an error.
+	UseOffsetCounter bool
 }
 
 // NewVariable returns a new variable node.
@@ -21,7 +23,7 @@ func NewVariable(name string, size int) Variable {
 // Copy returns a copy of the variable node.
 func (v Variable) Copy() Node {
 	return Variable{
-		node:             v.node,
+		node:             v.node.copyNode(),
 		Name:             v.Name,
 		Size:             v.Size,
 		UseOffsetCounter: v.UseOffsetCounter,

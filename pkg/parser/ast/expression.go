@@ -22,13 +22,8 @@ func NewExpression(tokens ...token.Token) Expression {
 
 // Copy returns a copy of the expression node.
 func (e Expression) Copy() Node {
-	var valueCopy *expression.Expression
-	if e.Value != nil {
-		valueCopy = e.Value.Copy()
-	}
-
 	return Expression{
-		node:  e.node,
-		Value: valueCopy,
+		node:  e.node.copyNode(),
+		Value: e.Value.Copy(),
 	}
 }
