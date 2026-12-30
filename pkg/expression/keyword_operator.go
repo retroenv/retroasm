@@ -25,6 +25,19 @@ var keywordOperators = map[string]token.Type{
 	keywordOperatorXor:        token.BitwiseXor,
 }
 
+// IsKeywordOperator returns whether the identifier is a keyword operator,
+// such as AND or SHL. The case of the letters is not important.
+func IsKeywordOperator(value string) bool {
+	_, ok := keywordOperators[strings.ToUpper(value)]
+	return ok
+}
+
+// IsSymbolToken returns whether the token is a symbol reference. A string, a
+// character, and a keyword operator are identifier tokens but not symbols.
+func IsSymbolToken(tok token.Token) bool {
+	return tok.Type == token.Identifier && !isQuoted(tok.Value) && !IsKeywordOperator(tok.Value)
+}
+
 // resolveKeywordOperator converts keyword operator identifiers (SHL, SHR, AND, OR, XOR)
 // to their corresponding operator token types for expression evaluation.
 func resolveKeywordOperator(tok token.Token) token.Token {

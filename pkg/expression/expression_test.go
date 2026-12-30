@@ -197,3 +197,105 @@ func TestExpression_ComparisonAsOperand(t *testing.T) {
 		assert.Equal(t, tt.expected, value, tt.input)
 	}
 }
+
+func TestExpression_SymbolWithProgramCounterKeepsFollowingTokens(t *testing.T) {
+	number := func(value string) token.Token {
+		return token.Token{
+			Type:  token.Number,
+			Value: value,
+		}
+	}
+	plus := token.Token{Type: token.Plus}
+
+	sc := scope.New(nil)
+	sym, err := scope.NewSymbol(sc, "LEN", scope.EquType)
+	assert.NoError(t, err)
+	sym.SetExpression(New(number(ProgramCounterReference), token.Token{Type: token.Minus}, number("10")))
+
+	length := token.Token{
+		Type:  token.Identifier,
+		Value: "LEN",
+	}
+	e := New(length, plus, number("1"), plus, number("2"), plus, number("3"))
+
+	// The second evaluation makes sure that the first one did not change the tokens.
+	for range 2 {
+		value, err := e.EvaluateAtProgramCounter(sc, 1, 100)
+		assert.NoError(t, err)
+		assert.Equal(t, int64(96), value)
+	}
+}
+
+func TestExpression_EvaluateRejectsInlinedProgramCounter(t *testing.T) {
+	sc := scope.New(nil)
+	sym, err := scope.NewSymbol(sc, "HERE", scope.EquType)
+	assert.NoError(t, err)
+	sym.SetExpression(New(token.Token{
+		Type:  token.Number,
+		Value: ProgramCounterReference,
+	}))
+
+	e := New(token.Token{
+		Type:  token.Identifier,
+		Value: "HERE",
+	})
+	_, err = e.Evaluate(sc, 2)
+	assert.ErrorIs(t, err, ErrEvaluateAtAddressAssign)
+
+	value, err := e.EvaluateAtProgramCounter(sc, 2, 0x8001)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0x8001), value)
+}
+
+func TestExpression_InlinedSymbolThatUsesItself(t *testing.T) {
+	identifier := func(name string) token.Token {
+		return token.Token{
+			Type:  token.Identifier,
+			Value: name,
+		}
+	}
+	plus := token.Token{Type: token.Plus}
+	programCounter := token.Token{
+		Type:  token.Number,
+		Value: ProgramCounterReference,
+	}
+
+	sc := scope.New(nil)
+	a, err := scope.NewSymbol(sc, "A", scope.EquType)
+	assert.NoError(t, err)
+	a.SetExpression(New(identifier("A"), plus, programCounter))
+
+	_, err = New(identifier("A")).EvaluateAtProgramCounter(sc, 1, 0x8000)
+	assert.ErrorIs(t, err, errCircularDependency)
+
+	// A symbol that is used two times in one expression is not circular.
+	y, err := scope.NewSymbol(sc, "Y", scope.EquType)
+	assert.NoError(t, err)
+	y.SetExpression(New(programCounter))
+	x, err := scope.NewSymbol(sc, "X", scope.EquType)
+	assert.NoError(t, err)
+	x.SetExpression(New(identifier("Y"), plus, identifier("Y")))
+
+	value, err := New(identifier("X"), plus, identifier("X")).EvaluateAtProgramCounter(sc, 1, 2)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(8), value)
+}
+
+func TestStringLiteralBytes(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected string
+	}{
+		{input: `"abc"`, expected: "abc"},
+		{input: `""`, expected: ""},
+		{input: `"'a'"`, expected: "'a'"},
+		{input: `'"'`, expected: `"`},
+		{input: `"a\"b"`, expected: `a"b`},
+		{input: `"a\\"`, expected: `a\`},
+		{input: `"c:\dir"`, expected: `c:\dir`},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, []byte(tt.expected), StringLiteralBytes(tt.input), tt.input)
+	}
+}

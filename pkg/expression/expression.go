@@ -36,7 +36,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/retroenv/retroasm/pkg/lexer/token"
 	"github.com/retroenv/retroasm/pkg/number"
@@ -44,16 +43,26 @@ import (
 )
 
 var (
-	errCircularDependency      = errors.New("circular symbol dependency detected")
-	errDivisionByZero          = errors.New("division by zero")
-	errEvaluateAtAddressAssign = errors.New("expression can not be referenced due to program counter $ usage")
-	errExpressionNotEvaluated  = errors.New("expression is not evaluated")
-	errMismatchedParenthesis   = errors.New("mismatched parenthesis found")
+	errCircularDependency     = errors.New("circular symbol dependency detected")
+	errDivisionByZero         = errors.New("division by zero")
+	errExpressionNotEvaluated = errors.New("expression is not evaluated")
+	errMismatchedParenthesis  = errors.New("mismatched parenthesis found")
 )
+
+// ErrEvaluateAtAddressAssign is returned by Evaluate when the expression, or a
+// symbol that it uses, refers to the program counter. Use EvaluateAtProgramCounter
+// when the address is known.
+var ErrEvaluateAtAddressAssign = errors.New("expression can not be referenced due to program counter $ usage")
 
 // ProgramCounterReference references the current program address in an expression.
 // This can be used in the size expression of data references to create padding.
 var ProgramCounterReference = "$"
+
+// programCounter is the address that replaces the program counter token.
+type programCounter struct {
+	address uint64
+	known   bool
+}
 
 // Expression represents an expression or value.
 type Expression struct {
@@ -167,29 +176,33 @@ func (e *Expression) Evaluate(scope *scope.Scope, dataWidth int) (any, error) {
 		return 0, errCircularDependency
 	}
 	if e.evaluateAtAddressAssign {
-		return 0, errEvaluateAtAddressAssign
+		return 0, ErrEvaluateAtAddressAssign
 	}
 
-	return e.evaluate(scope, dataWidth, 0)
+	return e.evaluate(scope, dataWidth, programCounter{})
 }
 
 // EvaluateAtProgramCounter evaluates the expression using the current program counter.
 // The returned value is of type int64 or []byte. A comparison gives 1 or 0.
-func (e *Expression) EvaluateAtProgramCounter(scope *scope.Scope, dataWidth int, programCounter uint64) (any, error) {
+func (e *Expression) EvaluateAtProgramCounter(scope *scope.Scope, dataWidth int, address uint64) (any, error) {
 	if dataWidth < 0 {
 		return 0, fmt.Errorf("invalid data width: %d", dataWidth)
 	}
-	return e.evaluate(scope, dataWidth, programCounter)
+	pc := programCounter{
+		address: address,
+		known:   true,
+	}
+	return e.evaluate(scope, dataWidth, pc)
 }
 
-func (e *Expression) evaluate(scope *scope.Scope, dataWidth int, programCounter uint64) (any, error) {
+func (e *Expression) evaluate(scope *scope.Scope, dataWidth int, pc programCounter) (any, error) {
 	e.evaluating = true
 	// Forward references may fail on an early pass and must remain retryable once symbols have addresses.
 	defer func() {
 		e.evaluating = false
 	}()
 
-	rpn, err := parseToRPN(scope, e.nodes, programCounter)
+	rpn, err := parseToRPN(scope, e.nodes, pc)
 	if err != nil {
 		return 0, fmt.Errorf("parsing expression to RPN: %w", err)
 	}
@@ -204,12 +217,54 @@ func (e *Expression) evaluate(scope *scope.Scope, dataWidth int, programCounter 
 	return e.value, nil
 }
 
+// StringLiteralBytes returns the bytes of a string or character literal. It
+// removes one pair of quotes. In a string in double quotes, \" is a quote and
+// \\ is a backslash. Other characters after a backslash do not change.
+func StringLiteralBytes(value string) []byte {
+	if len(value) < 2 || !isQuoted(value) || value[len(value)-1] != value[0] {
+		return []byte(value)
+	}
+
+	quote := value[0]
+	content := value[1 : len(value)-1]
+	if quote != '"' {
+		return []byte(content)
+	}
+
+	b := make([]byte, 0, len(content))
+	for i := 0; i < len(content); i++ {
+		if content[i] == '\\' && i+1 < len(content) && (content[i+1] == '"' || content[i+1] == '\\') {
+			i++
+		}
+
+		b = append(b, content[i])
+	}
+
+	return b
+}
+
+// inlineOrigin holds the symbols that a token was inlined from.
+type inlineOrigin []*scope.Symbol
+
+// rpnItem is an operand or an operator of the RPN list. A resolved symbol
+// keeps its typed value, thus a string, a negative number, or a bool does not
+// become token text again.
+type rpnItem struct {
+	token.Token
+
+	value any // the value of a resolved symbol, nil for a token
+}
+
 //nolint:funlen,cyclop // Shunting Yard algorithm with one case per token type
-func parseToRPN(scope *scope.Scope, nodes []token.Token, programCounter uint64) ([]token.Token, error) {
+func parseToRPN(scope *scope.Scope, nodes []token.Token, pc programCounter) ([]rpnItem, error) {
 	// x816 uses the comparison tokens as unary byte selectors when an operand is expected.
 	nodes = normalizeUnaryAddressOperators(nodes)
 
-	values := &stack[token.Token]{}
+	// origins holds for each token the symbols that it was inlined from, to
+	// find a symbol that uses itself.
+	origins := make([]inlineOrigin, len(nodes))
+
+	values := &stack[rpnItem]{}
 	operators := &stack[token.Token]{}
 	priorities := operatorPriorities(scope)
 
@@ -218,23 +273,30 @@ func parseToRPN(scope *scope.Scope, nodes []token.Token, programCounter uint64) 
 
 		switch tok.Type {
 		case token.Identifier:
-			symbolTokens, err := parseToRPNHandleIdentifier(scope, tok, values)
+			sym, symbolTokens, err := parseToRPNHandleIdentifier(scope, tok, values)
 			if err != nil {
 				return nil, err
 			}
-
-			if len(symbolTokens) > 0 {
-				items := append(nodes[:i], symbolTokens...) //nolint:gocritic // intentional slice reconstruction to inline symbol tokens
-				nodes = append(items, nodes[i+1:]...)
-				i--
+			if len(symbolTokens) == 0 {
+				continue
 			}
+
+			nodes, origins, err = inlineSymbolTokens(nodes, origins, i, sym, symbolTokens)
+			if err != nil {
+				return nil, err
+			}
+			i--
 
 		case token.Number:
 			if tok.Value == ProgramCounterReference {
-				tok.Value = strconv.FormatUint(programCounter, 10)
+				// An inlined symbol can bring a program counter token.
+				if !pc.known {
+					return nil, ErrEvaluateAtAddressAssign
+				}
+				tok.Value = strconv.FormatUint(pc.address, 10)
 			}
 
-			values.push(tok)
+			values.push(rpnItem{Token: tok})
 
 		case token.LeftParentheses:
 			operators.push(tok)
@@ -261,27 +323,50 @@ func parseToRPN(scope *scope.Scope, nodes []token.Token, programCounter uint64) 
 		if operator.Type == token.LeftParentheses {
 			return nil, fmt.Errorf("%w: missing right parenthesis", errMismatchedParenthesis)
 		}
-		values.push(operator)
+		values.push(rpnItem{Token: operator})
 	}
 
 	return values.data, nil
 }
 
-func closeRPNParenthesis(values, operators *stack[token.Token]) error {
+// inlineSymbolTokens replaces the token at index i with the tokens of the
+// symbol. It returns an error if the token was inlined from the same symbol.
+// The new slices keep the tokens after the symbol and the tokens of the
+// stored expression unchanged.
+func inlineSymbolTokens(nodes []token.Token, origins []inlineOrigin, i int, sym *scope.Symbol,
+	symbolTokens []token.Token) ([]token.Token, []inlineOrigin, error) {
+
+	if slices.Contains(origins[i], sym) {
+		return nil, nil, fmt.Errorf("%w: symbol '%s' uses itself", errCircularDependency, nodes[i].Value)
+	}
+
+	origin := append(slices.Clip(origins[i]), sym)
+	symbolOrigins := make([]inlineOrigin, len(symbolTokens))
+	for index := range symbolOrigins {
+		symbolOrigins[index] = origin
+	}
+
+	nodes = slices.Concat(nodes[:i:i], symbolTokens, nodes[i+1:])
+	origins = slices.Concat(origins[:i:i], symbolOrigins, origins[i+1:])
+
+	return nodes, origins, nil
+}
+
+func closeRPNParenthesis(values *stack[rpnItem], operators *stack[token.Token]) error {
 	for operators.len() > 0 {
 		op := operators.pop()
 		if op.Type == token.LeftParentheses {
 			return nil
 		}
-		values.push(op)
+		values.push(rpnItem{Token: op})
 	}
 
 	return fmt.Errorf("%w: missing left parenthesis", errMismatchedParenthesis)
 }
 
-func flushRPNOperators(values, operators *stack[token.Token]) {
+func flushRPNOperators(values *stack[rpnItem], operators *stack[token.Token]) {
 	for operators.len() > 0 && operators.last().Type != token.LeftParentheses {
-		values.push(operators.pop())
+		values.push(rpnItem{Token: operators.pop()})
 	}
 }
 
@@ -296,10 +381,9 @@ func normalizeUnaryAddressOperators(nodes []token.Token) []token.Token {
 		i += merged
 
 		if operandExpected && i+1 < len(nodes) && isUnaryAddressOperator(tok.Type) {
-			operand := nodes[i+1]
-			if operand.Type == token.Identifier || operand.Type == token.Number {
-				normalized = append(normalized, unaryAddressExpression(tok, operand)...)
-				i++
+			if operand := unaryAddressOperand(nodes, i+1); len(operand) > 0 {
+				normalized = append(normalized, unaryAddressExpression(tok, normalizeUnaryAddressOperators(operand))...)
+				i += len(operand)
 				operandExpected = false
 
 				continue
@@ -361,13 +445,44 @@ func isUnaryAddressOperator(typ token.Type) bool {
 	return typ == token.Lt || typ == token.Gt || typ == token.Caret
 }
 
-func unaryAddressExpression(prefix, operand token.Token) []token.Token {
+// unaryAddressOperand returns the operand of a byte selector that starts at
+// index start: a name, a number, or a group in parentheses. It returns nil
+// for other tokens and for a group without its right parenthesis.
+func unaryAddressOperand(nodes []token.Token, start int) []token.Token {
+	switch nodes[start].Type {
+	case token.Identifier, token.Number:
+		return nodes[start : start+1]
+
+	case token.LeftParentheses:
+		depth := 0
+		for i := start; i < len(nodes); i++ {
+			switch nodes[i].Type {
+			case token.LeftParentheses:
+				depth++
+
+			case token.RightParentheses:
+				depth--
+				if depth == 0 {
+					return nodes[start : i+1]
+				}
+
+			default:
+			}
+		}
+
+	default:
+	}
+
+	return nil
+}
+
+func unaryAddressExpression(prefix token.Token, operand []token.Token) []token.Token {
 	left := token.Token{
 		Position: prefix.Position,
 		Type:     token.LeftParentheses,
 	}
 	right := token.Token{
-		Position: operand.Position,
+		Position: operand[len(operand)-1].Position,
 		Type:     token.RightParentheses,
 	}
 	mask := token.Token{
@@ -381,7 +496,11 @@ func unaryAddressExpression(prefix, operand token.Token) []token.Token {
 	}
 
 	if prefix.Type == token.Lt {
-		return []token.Token{left, operand, and, mask, right}
+		tokens := make([]token.Token, 0, len(operand)+4)
+		tokens = append(tokens, left)
+		tokens = append(tokens, operand...)
+
+		return append(tokens, and, mask, right)
 	}
 
 	// High and bank selectors return bits 8..15 and 16..23 respectively.
@@ -390,30 +509,40 @@ func unaryAddressExpression(prefix, operand token.Token) []token.Token {
 		shift = "16"
 	}
 
-	return []token.Token{
-		left,
-		left,
-		operand,
-		{Position: prefix.Position, Type: token.ShiftRight},
-		{Position: prefix.Position, Type: token.Number, Value: shift},
+	tokens := make([]token.Token, 0, len(operand)+8)
+	tokens = append(tokens, left, left)
+	tokens = append(tokens, operand...)
+
+	return append(tokens,
+		token.Token{
+			Position: prefix.Position,
+			Type:     token.ShiftRight,
+		},
+		token.Token{
+			Position: prefix.Position,
+			Type:     token.Number,
+			Value:    shift,
+		},
 		right,
 		and,
 		mask,
 		right,
-	}
+	)
 }
 
+// parseToRPNHandleIdentifier pushes the value of a symbol or a string. For a
+// symbol without a value, it returns the symbol and its expression tokens.
 func parseToRPNHandleIdentifier(scope *scope.Scope, tok token.Token,
-	values *stack[token.Token]) ([]token.Token, error) {
+	values *stack[rpnItem]) (*scope.Symbol, []token.Token, error) {
 
-	if tok.Value[0] == '"' || tok.Value[0] == '\'' {
-		values.push(tok)
-		return nil, nil
+	if isQuoted(tok.Value) {
+		values.push(rpnItem{Token: tok})
+		return nil, nil, nil
 	}
 
 	sym, err := scope.GetSymbol(tok.Value)
 	if err != nil {
-		return nil, fmt.Errorf("getting expression symbol '%s': %w", tok.Value, err)
+		return nil, nil, fmt.Errorf("getting expression symbol '%s': %w", tok.Value, err)
 	}
 
 	var symbolTokens []token.Token
@@ -421,7 +550,7 @@ func parseToRPNHandleIdentifier(scope *scope.Scope, tok token.Token,
 	value, err := sym.Value(scope)
 	if err != nil {
 		if errors.Is(err, errCircularDependency) {
-			return nil, fmt.Errorf("getting symbol value: %w", err)
+			return nil, nil, fmt.Errorf("getting symbol value: %w", err)
 		}
 
 		// if symbol can't be evaluated, replace the current token with the
@@ -429,32 +558,35 @@ func parseToRPNHandleIdentifier(scope *scope.Scope, tok token.Token,
 		exp := sym.Expression()
 		// Address-only symbols have no expression to inline while their value is unresolved.
 		if exp == nil {
-			return nil, fmt.Errorf("getting symbol value: %w", err)
+			return nil, nil, fmt.Errorf("getting symbol value: %w", err)
 		}
 		symbolTokens = exp.Tokens()
 		if len(symbolTokens) == 0 {
-			return nil, fmt.Errorf("getting symbol value: %w", err)
+			return nil, nil, fmt.Errorf("getting symbol value: %w", err)
 		}
-		return symbolTokens, nil
+		return sym, symbolTokens, nil
 	}
 
+	item := rpnItem{
+		Token: tok,
+	}
 	switch v := value.(type) {
 	case uint64:
-		tok.Value = strconv.FormatUint(v, 10)
-	case int64:
-		tok.Value = strconv.FormatInt(v, 10)
-	case []byte:
-		tok.Value = string(v)
+		item.value = int64(v)
+	case int64, []byte, bool:
+		item.value = v
 	default:
-		return nil, fmt.Errorf("unsupported expression value type %T", value)
+		return nil, nil, fmt.Errorf("unsupported expression value type %T", value)
 	}
 
-	values.push(tok)
+	values.push(item)
 
-	return nil, nil
+	return nil, nil, nil
 }
 
-func parseToRPNHandleOperator(priorities priorityTable, tok token.Token, values, operators *stack[token.Token]) error {
+func parseToRPNHandleOperator(priorities priorityTable, tok token.Token, values *stack[rpnItem],
+	operators *stack[token.Token]) error {
+
 	priority, ok := priorities[tok.Type]
 	if !ok {
 		return fmt.Errorf("unexpected operator token: %d", tok.Type)
@@ -468,7 +600,7 @@ func parseToRPNHandleOperator(priorities priorityTable, tok token.Token, values,
 
 		if priority <= priorities[top.Type] {
 			operators.pop()
-			values.push(top)
+			values.push(rpnItem{Token: top})
 		} else {
 			break
 		}
@@ -480,7 +612,7 @@ func parseToRPNHandleOperator(priorities priorityTable, tok token.Token, values,
 }
 
 // evaluateRPN evaluates a list of RPNTokens and returns the calculated value.
-func evaluateRPN(tokens []token.Token, dataWidth int) (any, error) {
+func evaluateRPN(tokens []rpnItem, dataWidth int) (any, error) {
 	if tokens == nil {
 		return int64(0), nil
 	}
@@ -492,11 +624,14 @@ func evaluateRPN(tokens []token.Token, dataWidth int) (any, error) {
 	for _, tok := range tokens {
 		if !tok.Type.IsOperator() {
 			// push all operands to the stack
-			if tok.Value[0] == '"' || tok.Value[0] == '\'' {
-				s := strings.Trim(tok.Value, "\"'")
-				b := []byte(s)
-				values.push(b)
-			} else {
+			switch {
+			case tok.value != nil:
+				values.push(tok.value)
+
+			case isQuoted(tok.Value):
+				values.push(StringLiteralBytes(tok.Value))
+
+			default:
 				i, err := number.Parse(tok.Value)
 				if err != nil {
 					return 0, fmt.Errorf("parsing number '%s': %w", tok.Value, err)
@@ -568,4 +703,9 @@ func processEvaluatedData(values []any, dataWidth int) ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+// isQuoted returns whether the token value is a string or character literal.
+func isQuoted(value string) bool {
+	return value != "" && (value[0] == '"' || value[0] == '\'')
 }
