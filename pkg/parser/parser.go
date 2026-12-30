@@ -332,7 +332,7 @@ func (p *Parser[T]) parseIdentifier(tok token.Token) (ast.Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing identifier '%s': %w", tok.Value, err)
 	}
-	return n, nil
+	return ast.WithInstructionOpcodeID(n, p.arch.OpcodeID(ins)), nil
 }
 
 func (p *Parser[T]) parseNesAsmVariable(tok token.Token) (ast.Node, error) {

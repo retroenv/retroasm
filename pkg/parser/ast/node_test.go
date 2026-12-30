@@ -5,6 +5,7 @@ import (
 
 	"github.com/retroenv/retroasm/pkg/expression"
 	"github.com/retroenv/retroasm/pkg/lexer/token"
+	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -39,6 +40,19 @@ func TestInstruction_Copy(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "lda", copied.Name)
 	assert.Equal(t, 1, copied.Addressing)
+}
+
+func TestWithInstructionOpcodeID(t *testing.T) {
+	identity := NewOpcodeID(arch.Z80, 7)
+	original := NewInstruction("ld", 0, nil, nil)
+
+	updated := WithInstructionOpcodeID(original, identity)
+	instruction, ok := updated.(Instruction)
+	assert.True(t, ok)
+	assert.Equal(t, identity, instruction.OpcodeID)
+	assert.Equal(t, OpcodeID{}, original.OpcodeID)
+	assert.True(t, identity.ValidFor(arch.Z80))
+	assert.False(t, identity.ValidFor(arch.SM83))
 }
 
 func TestLabel_Copy(t *testing.T) {

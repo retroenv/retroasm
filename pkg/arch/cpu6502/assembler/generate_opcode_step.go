@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/retroenv/retroasm/pkg/arch"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
@@ -12,14 +11,11 @@ import (
 
 // GenerateInstructionOpcode generates the instruction opcode based on the instruction base opcode,
 // its addressing mode and parameters.
-func GenerateInstructionOpcode(assigner arch.AddressAssigner, ins arch.Instruction) error {
-	var instructionInfo *cpu6502.Instruction
-	if id := cpu6502.OpcodeID(ins.OpcodeID()); id != cpu6502.InvalidOpcodeID {
-		instructionInfo = cpu6502.InstructionsByID[id]
-	}
+func GenerateInstructionOpcode(assigner arch.AddressAssigner, ins arch.Instruction,
+	instructionInfo *cpu6502.Instruction) error {
 
 	if instructionInfo == nil {
-		instructionInfo = cpu6502.Instructions[strings.ToLower(ins.Name())]
+		return fmt.Errorf("unsupported instruction %q", ins.Name())
 	}
 
 	addressing := cpu6502.AddressingMode(ins.Addressing())
@@ -35,7 +31,7 @@ func GenerateInstructionOpcode(assigner arch.AddressAssigner, ins arch.Instructi
 		cpu6502.ZeroPageAddressing, cpu6502.ZeroPageXAddressing, cpu6502.ZeroPageYAddressing,
 		cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 
-		if err := generateByteAddressingOpcode(assigner, ins); err != nil {
+		if err := generateByteAddressingOpcode(assigner, ins, instructionInfo); err != nil {
 			return fmt.Errorf("generating opcode: %w", err)
 		}
 
@@ -58,7 +54,9 @@ func GenerateInstructionOpcode(assigner arch.AddressAssigner, ins arch.Instructi
 	return nil
 }
 
-func generateByteAddressingOpcode(assigner arch.AddressAssigner, ins arch.Instruction) error {
+func generateByteAddressingOpcode(assigner arch.AddressAssigner, ins arch.Instruction,
+	instructionInfo *cpu6502.Instruction) error {
+
 	value, err := assigner.ArgumentValue(ins.Argument())
 	if err != nil {
 		return fmt.Errorf("getting instruction argument: %w", err)
@@ -67,7 +65,7 @@ func generateByteAddressingOpcode(assigner arch.AddressAssigner, ins arch.Instru
 		addressing := cpu6502.AddressingMode(ins.Addressing())
 		upgraded := upgradeToAbsolute(addressing)
 		if upgraded != addressing {
-			return upgradeAndGenerateWord(ins, upgraded, value)
+			return upgradeAndGenerateWord(ins, instructionInfo, upgraded, value)
 		}
 		return fmt.Errorf("value %d exceeds byte", value)
 	}
@@ -91,25 +89,14 @@ func upgradeToAbsolute(mode cpu6502.AddressingMode) cpu6502.AddressingMode {
 	}
 }
 
-func upgradeAndGenerateWord(ins arch.Instruction, newMode cpu6502.AddressingMode, value uint64) error {
-	var instructionInfo *cpu6502.Instruction
-	if id := cpu6502.OpcodeID(ins.OpcodeID()); id != cpu6502.InvalidOpcodeID {
-		instructionInfo = cpu6502.InstructionsByID[id]
-	}
+func upgradeAndGenerateWord(ins arch.Instruction, info *cpu6502.Instruction, mode cpu6502.AddressingMode,
+	value uint64) error {
 
-	if instructionInfo == nil {
-		instructionInfo = cpu6502.Instructions[strings.ToLower(ins.Name())]
-	}
-
-	if instructionInfo == nil {
-		return fmt.Errorf("value %d exceeds byte (no instruction info for upgrade)", value)
-	}
-
-	absInfo, ok := instructionInfo.Addressing[newMode]
+	absInfo, ok := info.Addressing[mode]
 	if !ok {
-		return fmt.Errorf("value %d exceeds byte (no %d addressing for %s)", value, newMode, ins.Name())
+		return fmt.Errorf("value %d exceeds byte (no %d addressing for %s)", value, mode, ins.Name())
 	}
-	ins.SetAddressing(int(newMode))
+	ins.SetAddressing(int(mode))
 	ins.SetOpcodes([]byte{absInfo.Opcode})
 	ins.SetSize(int(absInfo.Size))
 

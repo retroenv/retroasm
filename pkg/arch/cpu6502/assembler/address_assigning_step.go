@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/retroenv/retroasm/pkg/arch"
 	"github.com/retroenv/retroasm/pkg/arch/cpu6502/parser"
@@ -13,22 +12,13 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-func AssignInstructionAddress(assigner arch.AddressAssigner, ins arch.Instruction) (uint64, error) {
+func AssignInstructionAddress(assigner arch.AddressAssigner, ins arch.Instruction,
+	insDetails *cpu6502.Instruction) (uint64, error) {
+
 	pc := assigner.ProgramCounter()
 	ins.SetAddress(pc)
-
-	var insDetails *cpu6502.Instruction
-	if id := cpu6502.OpcodeID(ins.OpcodeID()); id != cpu6502.InvalidOpcodeID {
-		insDetails = cpu6502.InstructionsByID[id]
-	}
-
 	if insDetails == nil {
-		name := strings.ToLower(ins.Name())
-		var ok bool
-		insDetails, ok = cpu6502.Instructions[name]
-		if !ok {
-			return 0, fmt.Errorf("unsupported instruction '%s'", name)
-		}
+		return 0, fmt.Errorf("unsupported instruction '%s'", ins.Name())
 	}
 
 	addressing := cpu6502.AddressingMode(ins.Addressing())
@@ -69,6 +59,10 @@ func resolveAddressingMode(assigner arch.AddressAssigner, ins arch.Instruction,
 
 	value, err := assigner.ArgumentValue(ins.Argument())
 	if errors.Is(err, scope.ErrForwardReference) {
+		// The label's address hasn't been assigned yet (forward reference).
+		// Conservatively use absolute (wider) addressing so the instruction
+		// occupies the correct number of bytes; the actual target address is
+		// filled in later by generateOpcodesStep once all labels are resolved.
 		ins.SetAddressing(int(modes[0]))
 		return nil
 	}

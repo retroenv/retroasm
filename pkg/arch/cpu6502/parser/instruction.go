@@ -37,10 +37,10 @@ type instruction struct {
 	arg2           token.Token
 }
 
+// newInstruction creates an unresolved CPU6502 AST instruction. The
+// architecture-bound parser/codec applies the scoped opcode identity.
 func newInstruction(ins *cpu6502.Instruction, addressing int, arg ast.Node, modifiers []ast.Modifier) ast.Instruction {
-	node := ast.NewInstruction(ins.Name, addressing, arg, modifiers)
-	node.OpcodeID = uint8(cpu6502.NameToOpcodeID[ins.Name])
-	return node
+	return ast.NewInstruction(ins.Name, addressing, arg, modifiers)
 }
 
 func parseInstruction(parser arch.Parser, instructionDetails *cpu6502.Instruction) (ast.Node, error) {
