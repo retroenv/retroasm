@@ -91,6 +91,7 @@ func macroTokensToAStNodes[T any](ctx context.Context, asm *Assembler[T], tokens
 
 	p := &parseAST[T]{
 		cfg:           asm.cfg,
+		byteOrder:     asm.byteOrder,
 		fileReader:    asm.fileReader,
 		includeActive: set.New[string](),
 		currentScope:  asm.fileScope,

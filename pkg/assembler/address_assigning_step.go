@@ -301,6 +301,9 @@ func assignDataAddress[T any](aa addressAssign[T], d *data) (uint64, error) {
 		if err != nil {
 			return 0, fmt.Errorf("evaluating data size at program counter: %w", err)
 		}
+		if err := scaleFillSize(d); err != nil {
+			return 0, err
+		}
 	}
 
 	d.address = aa.programCounter
@@ -311,6 +314,26 @@ func assignDataAddress[T any](aa addressAssign[T], d *data) (uint64, error) {
 	aa.programCounter += uint64(size)
 
 	return aa.programCounter, nil
+}
+
+// scaleFillSize converts the item count of a storage directive to a byte count.
+// updateDataSize does this for a count that does not use the program counter.
+func scaleFillSize(d *data) error {
+	if !d.fill || d.width <= 1 {
+		return nil
+	}
+
+	count, err := d.size.IntValue()
+	if err != nil {
+		return fmt.Errorf("getting data node size: %w", err)
+	}
+	width := int64(d.width)
+	if count > math.MaxInt64/width || count < math.MinInt64/width {
+		return fmt.Errorf("data fill count %d with item width %d overflows the size", count, d.width)
+	}
+	d.size.SetValue(count * width)
+
+	return nil
 }
 
 func assignVariableAddress[T any](aa addressAssign[T], v *variable) (uint64, error) {

@@ -30,6 +30,10 @@ func (ar *arch6502[T]) AddressWidth() int {
 	return 16
 }
 
+func (*arch6502[T]) ByteOrder() ast.ByteOrder {
+	return ast.ByteOrderLittle
+}
+
 func (ar *arch6502[T]) Instruction(name string) (*cpu6502.Instruction, bool) {
 	ins, ok := cpu6502.Instructions[name]
 	return ins, ok

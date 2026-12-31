@@ -23,21 +23,11 @@ type RegisterRegisterValueArgument struct {
 	Value     any
 }
 
-// referenceType defines the type of reference.
-type referenceType int
-
-const (
-	invalidReferenceType referenceType = iota
-	fullAddress
-	lowAddressByte
-	highAddressByte
-	bankAddressByte
-)
-
 // reference for a label or constant.
 type reference struct {
-	name string
-	typ  referenceType
+	name   string
+	offset int64
+	typ    ast.ReferenceType
 }
 
 // data of type []byte or string.
@@ -49,19 +39,13 @@ type data struct {
 	// the reserved space, the fill values will be repeated.
 	fill bool
 
-	size       *expression.Expression // item count
-	expression *expression.Expression
-
-	// Forward expressions reserve deferredSize bytes until address assignment
-	// makes their symbols resolvable during opcode generation.
+	size        *expression.Expression // item count
+	expressions []*expression.Expression
+	// Forward expressions reserve their total byte size until symbol addresses exist.
 	deferred     bool
 	deferredSize int
-
-	// values will be filled by evaluating the expression.
-	// each value can be of type []byte or reference.
-	// since expressions are evaluated before addresses are assigned,
-	// the references will be replaced by the resolved addresses at the
-	// opcode generation step.
+	// Values contain encoded byte slices or unresolved references.
+	// Reference entries are resolved after address assignment.
 	values []any
 }
 
@@ -100,13 +84,25 @@ type symbol struct {
 
 // Copy returns a copy of the data node.
 func (d *data) Copy() ast.Node {
+	var expressions []*expression.Expression
+	if d.expressions != nil {
+		expressions = make([]*expression.Expression, len(d.expressions))
+		for index, item := range d.expressions {
+			if item != nil {
+				expressions[index] = item.Copy()
+			}
+		}
+	}
+
 	return &data{
-		address:    d.address,
-		width:      d.width,
-		fill:       d.fill,
-		size:       d.size.Copy(),
-		expression: d.expression.Copy(),
-		values:     slices.Clone(d.values),
+		address:      d.address,
+		width:        d.width,
+		fill:         d.fill,
+		size:         d.size.Copy(),
+		expressions:  expressions,
+		deferred:     d.deferred,
+		deferredSize: d.deferredSize,
+		values:       slices.Clone(d.values),
 	}
 }
 

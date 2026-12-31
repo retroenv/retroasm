@@ -10,7 +10,7 @@ import (
 // Enum parses a .enum directive for starting an enumeration block.
 func Enum(p arch.Parser) (ast.Node, error) {
 	p.AdvanceReadPosition(1)
-	addressTokens, err := readDataTokens(p, true)
+	addressTokens, err := readSingleValue(p)
 	if err != nil {
 		return nil, fmt.Errorf("reading enum address tokens: %w", err)
 	}

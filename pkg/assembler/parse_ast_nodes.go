@@ -3,6 +3,7 @@ package assembler
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,7 +19,9 @@ import (
 )
 
 type parseAST[T any] struct {
-	cfg *config.Config[T]
+	cfg       *config.Config[T]
+	byteOrder binary.ByteOrder
+
 	// a function that reads in a file, for testing includes, defaults to os.ReadFile
 	fileReader    func(name string) ([]byte, error)
 	includeActive set.Set[string]
@@ -42,7 +45,7 @@ func parseASTNode[T any](ctx context.Context, asm *parseAST[T], node ast.Node) (
 
 	switch n := node.(type) {
 	case ast.Data:
-		nodes, err = parseData(n)
+		nodes, err = parseData(n, asm.byteOrder)
 
 	case ast.Alias:
 		nodes, err = parseAlias(asm, n)
@@ -111,7 +114,7 @@ func parseSegment[T any](asm *parseAST[T], astSegment ast.Segment) error {
 	return nil
 }
 
-func parseData(astData ast.Data) ([]ast.Node, error) {
+func parseData(astData ast.Data, order binary.ByteOrder) ([]ast.Node, error) {
 	dat := &data{
 		fill:  astData.Fill,
 		width: astData.Width,
@@ -123,27 +126,20 @@ func parseData(astData ast.Data) ([]ast.Node, error) {
 
 	switch astData.Type {
 	case ast.AddressType:
-		refType := fullAddress
-		switch astData.ReferenceType {
-		case ast.LowAddressByte:
-			refType = lowAddressByte
+		refType := astData.ReferenceType
+		switch refType {
+		case ast.LowAddressByte, ast.HighAddressByte, ast.BankAddressByte:
 			dat.width = 1
-
-		case ast.HighAddressByte:
-			refType = highAddressByte
-			dat.width = 1
-
-		case ast.BankAddressByte:
-			refType = bankAddressByte
-			dat.width = 1
+		default:
+			refType = ast.FullAddress
 		}
 
-		if err := parseDataAddress(dat, astData.Values, refType); err != nil {
+		if err := parseDataAddress(dat, astData.Values, refType, order); err != nil {
 			return nil, fmt.Errorf("parsing data address: %w", err)
 		}
 
 	case ast.DataType:
-		dat.expression = astData.Values
+		dat.expressions = astData.Values
 
 	default:
 		return nil, fmt.Errorf("unsupported data type %d", astData.Type)
@@ -152,36 +148,41 @@ func parseData(astData ast.Data) ([]ast.Node, error) {
 	return []ast.Node{dat}, nil
 }
 
-func parseDataAddress(dat *data, expression *expression.Expression, refType referenceType) error {
-	width := dat.width
-	if refType == lowAddressByte || refType == highAddressByte || refType == bankAddressByte {
-		width = 1
-	}
+func parseDataAddress(dat *data, expressions []*expression.Expression, refType ast.ReferenceType,
+	order binary.ByteOrder) error {
 
-	tokens := expression.Tokens()
-	for _, tok := range tokens {
-		switch tok.Type {
-		case token.Comma:
-			// Commas delimit independent data expressions but do not contribute
-			// an address reference of their own.
+	for index, item := range expressions {
+		if item == nil {
+			return fmt.Errorf("data address item %d is nil", index)
+		}
+		if name, offset, ok := ast.ParseSymbolReference(item); ok {
+			dat.values = append(dat.values, reference{
+				name:   name,
+				offset: offset,
+				typ:    refType,
+			})
 			continue
+		}
 
-		case token.Identifier:
-			ref := reference{
-				name: tok.Value,
-				typ:  refType,
-			}
-			dat.values = append(dat.values, ref)
+		tokens := item.Tokens()
+		if len(tokens) != 1 {
+			return fmt.Errorf("data address item %d has %d tokens", index, len(tokens))
+		}
+		tok := tokens[0]
 
+		switch tok.Type {
 		case token.Number:
 			i, err := number.Parse(tok.Value)
 			if err != nil {
 				return fmt.Errorf("parsing number '%s': %w", tok.Value, err)
 			}
-			if err := number.CheckDataWidth(i, width); err != nil {
+			// An address byte reference uses one byte of the number, as the
+			// ca65 directives .lobytes, .hibytes, and .bankbytes do.
+			i = addressByteOfNumber(i, refType)
+			if err := number.CheckDataWidth(i, dat.width); err != nil {
 				return fmt.Errorf("checking data byte width: %w", err)
 			}
-			b, err := number.WriteToBytes(i, width)
+			b, err := number.WriteToBytesWithOrder(i, dat.width, order)
 			if err != nil {
 				return fmt.Errorf("writing number as bytes: %w", err)
 			}
@@ -193,6 +194,21 @@ func parseDataAddress(dat *data, expression *expression.Expression, refType refe
 	}
 
 	return nil
+}
+
+// addressByteOfNumber returns the byte of the value that the reference type
+// selects. A full address reference returns the value without a change.
+func addressByteOfNumber(value uint64, refType ast.ReferenceType) uint64 {
+	switch refType {
+	case ast.LowAddressByte:
+		return value & 0xff
+	case ast.HighAddressByte:
+		return value >> 8 & 0xff
+	case ast.BankAddressByte:
+		return value >> 16 & 0xff
+	default:
+		return value
+	}
 }
 
 func parseAlias[T any](asm *parseAST[T], alias ast.Alias) ([]ast.Node, error) {

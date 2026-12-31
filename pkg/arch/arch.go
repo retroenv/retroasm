@@ -23,6 +23,11 @@ type Architecture[T any] interface {
 	ParseIdentifier(p Parser, ins T) (ast.Node, error)
 }
 
+// ByteOrderer reports the native byte order of an architecture.
+type ByteOrderer interface {
+	ByteOrder() ast.ByteOrder
+}
+
 // Parser processes an input stream and parses its token to produce an abstract syntax tree (AST) as output.
 type Parser interface {
 	// AddressWidth returns the address width of the architecture in bits.
@@ -75,4 +80,10 @@ type Instruction interface {
 	SetOpcodes([]byte)
 	// SetSize sets the size of the instruction in bytes.
 	SetSize(int)
+}
+
+// AddressBytes returns the number of bytes that hold an address. The address
+// width is in bits. For example, a CHIP-8 address of 12 bits needs two bytes.
+func AddressBytes(addressWidth int) int {
+	return (addressWidth + 7) / 8
 }

@@ -2,6 +2,7 @@ package assembler
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -22,7 +23,8 @@ var (
 )
 
 type expressionEvaluation[T any] struct {
-	arch arch.Architecture[T]
+	arch      arch.Architecture[T]
+	byteOrder binary.ByteOrder
 
 	currentContext *conditionalContext
 	currentScope   *scope.Scope // current scope, can be a function scope with file scope as parent
@@ -34,6 +36,7 @@ type expressionEvaluation[T any] struct {
 func evaluateExpressionsStep[T any](_ context.Context, asm *Assembler[T]) error {
 	expEval := expressionEvaluation[T]{
 		arch:         asm.cfg.Arch,
+		byteOrder:    asm.byteOrder,
 		currentScope: asm.fileScope,
 		currentContext: &conditionalContext{
 			processNodes: true,
@@ -151,34 +154,58 @@ func parseDataExpression[T any](expEval *expressionEvaluation[T], dat *data) err
 		}
 	}
 
-	// if no fill value expression is specified, use the current fill value config expression
-	if dat.expression == nil {
-		dat.expression = expEval.fillValues
+	// A storage directive without values uses the active fill configuration.
+	if dat.fill && len(dat.expressions) == 0 && len(dat.values) == 0 && expEval.fillValues != nil {
+		dat.expressions = []*expression.Expression{expEval.fillValues}
 	}
 
-	if dat.expression == nil || dat.expression.IsEvaluatedAtAddressAssign() {
-		return nil
+	values := make([]any, 0, len(dat.expressions))
+	for index, item := range dat.expressions {
+		if item == nil {
+			return fmt.Errorf("data expression item %d is nil", index)
+		}
+		// An item that uses the program counter gets its value after the address assignment.
+		if item.IsEvaluatedAtAddressAssign() {
+			deferDataExpressions(dat)
+			return nil
+		}
+
+		value, err := item.Evaluate(expEval.currentScope, dat.width)
+		if errors.Is(err, scope.ErrForwardReference) || errors.Is(err, expression.ErrEvaluateAtAddressAssign) {
+			deferDataExpressions(dat)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("evaluating data expression item %d: %w", index, err)
+		}
+		values = append(values, value)
 	}
 
-	value, err := dat.expression.Evaluate(expEval.currentScope, dat.width)
-	if errors.Is(err, scope.ErrForwardReference) {
-		// Address assignment needs a fixed node size before forward symbols have
-		// values; opcode generation evaluates the expression after that pass.
-		dat.deferred = true
-		dat.deferredSize = dataExpressionSize(dat.expression.Tokens(), dat.width)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("evaluating data expression: %w", err)
+	for index, value := range values {
+		if err := appendDataExpressionValue(dat, value, expEval.byteOrder); err != nil {
+			return fmt.Errorf("appending data expression item %d: %w", index, err)
+		}
 	}
 
-	return appendDataExpressionValue(dat, value)
+	return nil
 }
 
-func appendDataExpressionValue(dat *data, value any) error {
+// deferDataExpressions reserves the size of the data items. The opcode
+// generation step evaluates the items after the address assignment.
+func deferDataExpressions(dat *data) {
+	dat.deferred = true
+	dat.deferredSize = 0
+	for _, deferred := range dat.expressions {
+		dat.deferredSize += dataExpressionSize(deferred.Tokens(), dat.width)
+	}
+
+	dat.values = nil
+}
+
+func appendDataExpressionValue(dat *data, value any, order binary.ByteOrder) error {
 	switch v := value.(type) {
 	case int64:
-		b, err := number.WriteToBytes(uint64(v), dat.width)
+		b, err := number.WriteToBytesWithOrder(uint64(v), dat.width, order)
 		if err != nil {
 			return fmt.Errorf("writing number as bytes: %w", err)
 		}
@@ -196,14 +223,23 @@ func appendDataExpressionValue(dat *data, value any) error {
 	}
 }
 
+// dataExpressionSize returns the byte count that the data items of the tokens
+// use. A string item uses one byte for each character, all other items use
+// width bytes.
 func dataExpressionSize(tokens []token.Token, width int) int {
 	// Operators combine operands without emitting additional data, while commas
 	// separate results. Unary address-byte operators leave the result count intact.
+	size := 0
 	values := 0
+	stringLength := -1
 	operandExpected := true
 	for _, tok := range tokens {
 		switch {
 		case tok.Type == token.Identifier || tok.Type == token.Number:
+			if isStringLiteral(tok.Value) {
+				stringLength = max(stringLength, len(expression.StringLiteralBytes(tok.Value)))
+			}
+
 			values++
 			operandExpected = false
 
@@ -219,12 +255,29 @@ func dataExpressionSize(tokens []token.Token, width int) int {
 			operandExpected = true
 		case tok.Type == token.RightParentheses:
 			operandExpected = false
+
 		case tok.Type == token.Comma:
+			size += dataItemSize(values, stringLength, width)
+			values = 0
+			stringLength = -1
 			operandExpected = true
 		}
 	}
 
+	return size + dataItemSize(values, stringLength, width)
+}
+
+// dataItemSize returns the byte count of one data item. stringLength is
+// negative if the item has no string.
+func dataItemSize(values, stringLength, width int) int {
+	if stringLength >= 0 {
+		return stringLength
+	}
 	return values * width
+}
+
+func isStringLiteral(value string) bool {
+	return value != "" && (value[0] == '"' || value[0] == '\'')
 }
 
 func parseSymbolExpression[T any](expEval *expressionEvaluation[T], sym *symbol) error {

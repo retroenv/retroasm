@@ -15,7 +15,7 @@ func If(p arch.Parser) (ast.Node, error) {
 	}
 
 	p.AdvanceReadPosition(1)
-	tokens, err := readDataTokens(p, false)
+	tokens, err := ReadExpressionTokens(p, false)
 	if err != nil {
 		return nil, fmt.Errorf("reading data tokens: %w", err)
 	}
@@ -48,7 +48,7 @@ func Elseif(p arch.Parser) (ast.Node, error) {
 	}
 
 	p.AdvanceReadPosition(1)
-	tokens, err := readDataTokens(p, false)
+	tokens, err := ReadExpressionTokens(p, false)
 	if err != nil {
 		return nil, fmt.Errorf("reading data tokens: %w", err)
 	}
