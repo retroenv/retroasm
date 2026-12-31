@@ -19,12 +19,16 @@ type Instruction struct {
 
 	OpcodeID OpcodeID
 	Name     string
-	// Addressing can be any single addressing value or the combined defined
-	// values of this package, to allow the assembler to decide which addressing
-	// to use
+	// Addressing is one addressing mode of the target architecture, or a
+	// combined value of its parser package that lets the assembler select the
+	// mode.
 	Addressing int
 	Argument   Node
 	Modifier   []Modifier
+	// ExplicitSize is true if the source text selects the operand size, for
+	// example with the z: or a: prefix of the 6502. The assembler then does
+	// not grow the operand to a larger size and returns a range error.
+	ExplicitSize bool
 }
 
 // NewOpcodeID returns an architecture-scoped opcode identity.
@@ -66,12 +70,13 @@ func (i *Instruction) SetOpcodeID(id OpcodeID) {
 func (i Instruction) Copy() Node {
 	metadata, arg := copyInstructionArgumentAndMetadata(i)
 	return Instruction{
-		node:       metadata,
-		OpcodeID:   i.OpcodeID,
-		Name:       i.Name,
-		Addressing: i.Addressing,
-		Argument:   arg,
-		Modifier:   copyInstructionModifiers(i.Modifier),
+		node:         metadata,
+		OpcodeID:     i.OpcodeID,
+		Name:         i.Name,
+		Addressing:   i.Addressing,
+		Argument:     arg,
+		Modifier:     copyInstructionModifiers(i.Modifier),
+		ExplicitSize: i.ExplicitSize,
 	}
 }
 
