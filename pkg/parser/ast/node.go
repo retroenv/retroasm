@@ -163,6 +163,7 @@ type inlineCommenter interface {
 
 type node struct {
 	comment string
+	handle  *entryHandle
 }
 
 // SetComment sets the comment for the node.
@@ -176,6 +177,7 @@ func (n *node) copyNode() *node {
 	}
 	return &node{
 		comment: n.comment,
+		handle:  n.handle,
 	}
 }
 
@@ -185,6 +187,15 @@ func (n *node) inlineComment() string {
 	}
 	return n.comment
 }
+
+func (n *node) entryHandle() *entryHandle {
+	if n == nil {
+		return nil
+	}
+	return n.handle
+}
+
+func (n *node) setEntryHandle(handle *entryHandle) { n.handle = handle }
 
 func symbolName(n Node) (string, bool) {
 	if name, ok := LabelName(n); ok {

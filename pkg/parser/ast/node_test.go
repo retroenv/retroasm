@@ -12,16 +12,24 @@ import (
 )
 
 func TestNodeCopyPreservesMetadata(t *testing.T) {
-	original := &node{comment: "original"}
+	handle := &entryHandle{}
+	original := &node{
+		comment: "original",
+		handle:  handle,
+	}
 	copied := original.copyNode()
 	assert.Equal(t, "original", copied.inlineComment())
+	assert.True(t, copied.entryHandle() == handle)
 
 	copied.SetComment("copy")
+	copied.setEntryHandle(nil)
 	assert.Equal(t, "original", original.inlineComment())
+	assert.True(t, original.entryHandle() == handle)
 
 	var empty *node
 	copyOfEmpty := empty.copyNode()
 	assert.Empty(t, copyOfEmpty.inlineComment())
+	assert.Nil(t, copyOfEmpty.entryHandle())
 	copyOfEmpty.SetComment("new comment")
 	assert.Equal(t, "new comment", copyOfEmpty.inlineComment())
 }
@@ -463,4 +471,82 @@ func TestConfiguration_CopyWithoutExpression(t *testing.T) {
 	assert.Equal(t, ConfigMapper, copied.Item)
 	assert.Equal(t, uint64(4), copied.Value)
 	assert.Nil(t, copied.Expression)
+}
+
+func TestInstructionCopyKeepsMetadataIndependent(t *testing.T) {
+	t.Parallel()
+	identifier := NewIdentifier("value")
+	identifier.Arguments = []token.Token{
+		{Type: token.Number, Value: "1"},
+	}
+	for _, argument := range []Node{NewNumber(42), identifier, NewLabel("value"), nil} {
+		original := NewInstruction("lda", 1, argument, []Modifier{{Value: "1"}})
+		original.OpcodeID = NewOpcodeID(arch.Z80, 7)
+		original.SetComment("instruction")
+		original.setEntryHandle(&entryHandle{})
+		if argument != nil {
+			argument.SetComment("operand")
+			argument.(entryCarrier).setEntryHandle(&entryHandle{})
+		}
+		copied := original.Copy().(Instruction)
+		assert.Equal(t, original, copied)
+		assert.Equal(t, "instruction", InlineComment(copied))
+		copied.SetComment("changed instruction")
+		copied.setEntryHandle(nil)
+		copied.Modifier[0].Value = "2"
+		assert.Equal(t, "instruction", InlineComment(original))
+		assert.NotNil(t, original.entryHandle())
+		assert.Equal(t, "1", original.Modifier[0].Value)
+		if argument == nil {
+			continue
+		}
+		assert.Equal(t, "operand", InlineComment(copied.Argument))
+		copied.Argument.SetComment("changed operand")
+		copied.Argument.(entryCarrier).setEntryHandle(nil)
+		assert.Equal(t, "operand", InlineComment(original.Argument))
+		assert.NotNil(t, original.Argument.(entryCarrier).entryHandle())
+		assert.Equal(t, "changed instruction", InlineComment(copied))
+		if copiedIdentifier, ok := copied.Argument.(Identifier); ok {
+			copiedIdentifier.Arguments[0].Value = "2"
+			assert.Equal(t, "1", original.Argument.(Identifier).Arguments[0].Value)
+		}
+	}
+}
+
+func TestInstructionCopyAcceptsNilMetadata(t *testing.T) {
+	t.Parallel()
+	for _, argument := range []Node{Number{Value: 42}, Identifier{Name: "value"}} {
+		original := Instruction{Argument: argument}
+		copied := original.Copy().(Instruction)
+		copied.SetComment("instruction")
+		copied.Argument.SetComment("operand")
+		assert.Empty(t, InlineComment(original))
+		assert.Empty(t, InlineComment(original.Argument))
+		assert.Equal(t, "instruction", InlineComment(copied))
+		assert.Equal(t, "operand", InlineComment(copied.Argument))
+	}
+}
+
+func TestInstructionCopyKeepsExplicitSize(t *testing.T) {
+	t.Parallel()
+
+	instruction := NewInstruction("lda", 1, NewNumber(0x12), nil)
+	instruction.ExplicitSize = true
+
+	copied, ok := instruction.Copy().(Instruction)
+	assert.True(t, ok)
+	assert.True(t, copied.ExplicitSize)
+}
+
+func TestInstructionCopyKeepsModifierOperatorsIndependent(t *testing.T) {
+	operator := NewOperator("+")
+	operator.SetComment("source operator")
+	original := NewInstruction("lda", 1, NewNumber(1), []Modifier{{
+		Operator: operator,
+		Value:    "1",
+	}})
+	copied := original.Copy().(Instruction)
+	copied.Modifier[0].Operator.SetComment("copy operator")
+	assert.Equal(t, "source operator", InlineComment(original.Modifier[0].Operator))
+	assert.Equal(t, "copy operator", InlineComment(copied.Modifier[0].Operator))
 }
